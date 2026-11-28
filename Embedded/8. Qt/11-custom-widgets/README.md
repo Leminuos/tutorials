@@ -431,6 +431,71 @@ Kết quả trên LCD 240x320. Màn hình hẹp nên pin co lại theo chiều n
 
 ![Widget Battery chạy trên LCD của BBB](img/battery-bbb.png)
 
+## Tối ưu việc vẽ lại
+
+`update()` đánh dấu toàn bộ vùng của widget là cần vẽ lại. Ở lần vẽ tiếp theo, `paintEvent()` thực thi lại toàn bộ các lệnh vẽ, kể cả các phần không thay đổi. Với `Battery`, mỗi lần mức pin thay đổi thì vỏ, cực dương, phần năng lượng và chữ đều được vẽ lại.
+
+Chi phí này vốn đã được giới hạn:
+
+| Yếu tố | Tác dụng |
+| --- | --- |
+| `setLevel()` bỏ qua giá trị không đổi | Không phát sinh yêu cầu vẽ thừa |
+| Gộp nhiều `update()` | Nhiều thay đổi liên tiếp chỉ tạo một lần vẽ |
+| Vẽ lại theo widget | Chỉ `Battery` được vẽ lại, các widget khác giữ nguyên |
+| Đẩy ra màn hình theo vùng | Chỉ vùng của `Battery` được chép từ backing store ra framebuffer |
+
+`Battery` chỉ gồm vài hình chữ nhật và một dòng chữ nên vẽ lại toàn bộ vẫn đủ nhanh trên BBB. Hai kỹ thuật dưới đây dành cho widget nhiều chi tiết hơn như đồng hồ kim có hàng chục vạch chia hay đồ thị hàng trăm điểm.
+
+### Lưu sẵn phần tĩnh
+
+Phần tĩnh được vẽ một lần vào `QPixmap` khi kích thước thay đổi. Mỗi lần vẽ chỉ dán pixmap rồi vẽ phần động lên trên. Áp dụng cho `Battery`, bước 2–3 của `paintEvent()` được tách thành `drawFrame()`, bước 4–5 thành `drawLevel()`, phần tính hình học ở bước 1 dùng chung cho cả hai:
+
+```cpp
+// battery.h
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
+private:
+    QPixmap m_frame;   // vỏ và cực dương vẽ sẵn
+```
+
+```cpp
+// battery.cpp
+void Battery::resizeEvent(QResizeEvent *)
+{
+    // Kích thước đổi thì vẽ lại vỏ và cực dương một lần
+    m_frame = QPixmap(size());
+    m_frame.fill(Qt::transparent);
+    QPainter painter(&m_frame);
+    painter.setRenderHint(QPainter::Antialiasing);
+    drawFrame(painter);
+}
+
+void Battery::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.drawPixmap(0, 0, m_frame);   // phần tĩnh: dán ảnh có sẵn
+    drawLevel(painter);                  // phần động: vẽ theo m_level
+}
+```
+
+Qt gửi `resizeEvent()` trước lần vẽ đầu tiên, nên `m_frame` luôn có sẵn khi `paintEvent()` chạy. Đổi lại, widget tốn thêm bộ nhớ cho pixmap, khoảng `width × height × 4` byte.
+
+### Vẽ lại theo vùng
+
+`update(const QRect &)` chỉ đánh dấu vùng thay đổi:
+
+```cpp
+update(QRect(10, 10, 200, 40));
+```
+
+`paintEvent()` vẫn được gọi đầy đủ nhưng điểm ảnh chỉ được ghi trong vùng này và chỉ vùng này được đẩy ra màn hình. Vùng cần vẽ đọc từ `event->rect()`, dùng để bỏ qua các lệnh vẽ nằm ngoài vùng.
+
+Kỹ thuật này hiệu quả khi phần thay đổi nhỏ so với widget, ví dụ kim đồng hồ hay một ô giá trị ở góc. Với `Battery`, phần năng lượng và chữ chiếm gần hết vỏ pin nên vẽ theo vùng không tiết kiệm đáng kể.
+
+Cả hai kỹ thuật đều làm code phức tạp hơn, chỉ nên áp dụng khi đo được thời gian vẽ là nguyên nhân gây chậm.
+
 ## Quy tắc khi viết custom widget
 
 | Quy tắc | Lý do |
