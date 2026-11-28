@@ -193,15 +193,15 @@ Tính chất quan trọng: nếu bất kỳ byte nào trong rootfs thay đổi -
 **Cách truyền root hash vào kernel command line**
 
 - Sử dụng tham số `dm-mod.create`: Điều này sẽ được nói rõ ở phần [Tham số `dm-modcreate`](#tham-số-dm-modcreate).
-- Setup trong initramfs: Thay vì truyền dm table qua cmdline, initramfs chứa script tự setup:
+- Setup trong initramfs: Thay vì truyền dm table qua cmdline, initramfs chứa script tự setup.
 
 **Root hash được bảo vệ như thế nào?**
 
 Nếu attacker sửa được root hash, họ có thể tạo hash tree giả cho rootfs giả. Vậy thì root hash được bảo vệ thế nào?
 
 ```
-Root hash được truyền vào kernel cmdline
-  -> Kernel cmdline nằm trong FIT image (trong configuration node)
+Root hash nằm trong cmdline (DTB / kernel) hoặc trong initramfs
+  -> Cả DTB, kernel, initramfs đều nằm trong FIT image
   -> FIT image được sign bằng RSA private key
   -> U-Boot verify FIT signature bằng public key nằm trong uboot DTB
   -> U-Boot được verify bởi SPL (HS device)
@@ -209,7 +209,7 @@ Root hash được truyền vào kernel cmdline
   -> ROM kiểm tra signature dựa trên key hash trong eFuse
 ```
 
-Nếu attacker muốn thay đổi root hash phải thì cần phải sửa cmdline -> phải sửa FIT image -> chữ ký FIT không match -> U-Boot từ chối boot. Muốn sign lại FIT -> cần private key. Muốn thay public key trong U-Boot -> phải sửa U-Boot → SPL từ chối. Chuỗi này kéo dài đến tận eFuse trong silicon - không thể sửa đổi bằng phần mềm.
+Nếu attacker muốn thay đổi root hash thì cần phải sửa cmdline hoặc initramfs -> phải sửa FIT image -> chữ ký FIT không match -> U-Boot từ chối boot. Muốn sign lại FIT -> cần private key. Muốn thay public key trong U-Boot -> phải sửa U-Boot → SPL từ chối. Chuỗi này kéo dài đến tận eFuse trong silicon - không thể sửa đổi bằng phần mềm.
 
 Ngoài ra, mỗi lần rootfs thay đổi như thêm/xóa file, cập nhật package...thì root hash sẽ khác hoàn toàn. Vì vậy quy trình build phải tự động tính root hash mới và nhúng vào FIT image mỗi lần build.
 
@@ -266,15 +266,15 @@ Salt là giá trị random 32 byte được chọn lúc build image. Nó đượ
 Tool `verifysetup` sẽ tự động sinh một salt ngẫu nhiên nếu ta không truyền tham số `--salt` cho nó. Ngoài ra, nếu ta truyền `--salt=-` thì salt sẽ là chuỗi rỗng, tức là không dùng salt.
 :::
 
-Root hash và salt từ output này cần được inject vào kernel command line trong FIT image. Thứ tự build vì vậy phải là:
+Root hash và salt từ output này cần được inject vào kernel cmdline hoặc initramfs rồi đóng gói vào FIT image. Thứ tự build vì vậy phải là:
 1. Build rootfs image (ext4/squashfs)
 2. Chạy veritysetup format -> sinh hash tree + root hash + salt
-3. Inject root hash vào kernel cmdline / FIT config
+3. Inject root hash vào kernel cmdline (DTB / kernel) hoặc initramfs
 4. Build FIT image (kernel + DTB + cmdline với root hash)
 5. Ký FIT image bằng RSA private key
 6. Flash tất cả lên device: boot partition, rootfs, hash tree
 
-Thứ tự này tạo ra circular dependency nếu không cẩn thận: rootfs phải build xong trước khi tính hash và root hash phải có trước khi ký FIT image. Trong Yocto, ta có thể định nghĩa class `dm-verity-img` để nó tự động xử lý các bước này (Điều này sẽ được nói rõ [ở đây](#3-tạo-file-bbclass-generate-hash-tree)).
+Thứ tự này tạo ra circular dependency nếu không cẩn thận: rootfs phải build xong trước khi tính hash và root hash phải có trước khi ký FIT image. Trong Yocto, ta có thể định nghĩa class `dm-verity-img` để nó tự động xử lý các bước này (Điều này sẽ được nói rõ [ở đây](#73-tạo-file-bbclass-generate-hash-tree)).
 
 ## 5. Tham số `dm-mod.create`
 
@@ -1431,7 +1431,7 @@ meta-secure/
     └── core-image-verity.bb            <- Image recipe
 ```
 
-## 7.8. Build flow tổng hợp
+### 7.8. Build flow tổng hợp
 
 Thứ tự build trong Yocto:
 

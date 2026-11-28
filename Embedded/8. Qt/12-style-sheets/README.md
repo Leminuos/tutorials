@@ -20,6 +20,8 @@ QPushButton {
 
 Quy tắc trên có nghĩa: mọi `QPushButton` có nền xanh, chữ trắng, cỡ chữ 16 pixel, cao tối thiểu 44 pixel, bo góc 6 pixel. Chú thích trong QSS viết bằng `/* ... */`.
 
+![Nút mặc định và nút với QSS trên BBB](img/basic.png)
+
 ## Apply style sheet
 
 **Cấp ứng dụng,** áp dụng cho mọi widget:
@@ -55,7 +57,7 @@ if (file.open(QIODevice::ReadOnly))
 Các selector hay dùng:
 
 | Selector | Áp dụng cho |
-|---|---|---|
+|---|---|
 | `QPushButton` | Mọi `QPushButton` và các lớp kế thừa nó |
 | `.QPushButton` | Chỉ đúng lớp `QPushButton`, không gồm lớp con |
 | `#startButton` | Widget có `objectName` là `startButton` |
@@ -85,6 +87,8 @@ QPushButton:pressed  { background-color: #1a4fa8; }   /* đang bị nhấn */
 QPushButton:checked  { background-color: #2e9d4f; }   /* nút checkable đang bật */
 QPushButton:disabled { background-color: #b0b0b0; color: #707070; }   /* bị vô hiệu hóa */
 ```
+
+![Nút ở các trạng thái pressed, checked, disabled](img/states.png)
 
 | Trạng thái | Ý nghĩa |
 | --- | --- |
@@ -144,6 +148,10 @@ QHeaderView::section {
 }
 ```
 
+Thanh trượt, ô đánh dấu và thanh tiến trình trước và sau khi định dạng thành phần con:
+
+![Sub-control mặc định và sau khi định dạng](img/subcontrol.png)
+
 Một số thành phần con hay dùng:
 
 | Widget | Sub-control |
@@ -163,15 +171,9 @@ Thành phần con cũng kết hợp được với trạng thái: `QSlider::hand
 
 Mỗi widget được vẽ theo mô hình hộp giống CSS:
 
-```
-+---------------- margin ----------------+
-|  +------------ border --------------+  |
-|  |  +-------- padding ----------+   |  |
-|  |  |         content           |   |  |
-|  |  +---------------------------+   |  |
-|  +----------------------------------+  |
-+----------------------------------------+
-```
+![Mô hình hộp: margin, border, padding, content](img/boxmodel.png)
+
+Ảnh trên là một `QLabel` có `margin: 18px; border: 8px solid; padding: 22px;`. Nền xám của widget cha lộ ra ở phần margin; `background` tô cả padding và content.
 
 - margin: khoảng trống bên ngoài viền.
 - border: đường viền.
@@ -226,6 +228,8 @@ QLabel#tempValue[alarm="true"] {
     color: white;
 }
 ```
+
+![Cùng một nhãn với alarm false và true](img/alarm.png)
 
 Trong code, ta chỉ đổi property. Tuy nhiên, Qt không tự áp dụng lại style khi property thay đổi; ta phải yêu cầu nó tính lại giao diện cho widget:
 

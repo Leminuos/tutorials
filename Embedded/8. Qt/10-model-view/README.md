@@ -107,18 +107,7 @@ Mặc định `QTableView` và `QListView` được thiết kế cho chuột và
 
 Màn hình giám sát: bảng 4 thông số ở trên, danh sách cảnh báo ở dưới. Mỗi giây, giá trị dao động ngẫu nhiên. Giá trị vượt ngưỡng hiện màu đỏ, và lần đầu vượt ngưỡng thì thêm một dòng cảnh báo. Mỗi thông số là một `struct Parameter` gồm tên, giá trị, đơn vị và ngưỡng.
 
-```
-+------------------------------+
-| Parameter      Value   Limit |
-| Temperature  25.3 °C    30.0 |
-| Humidity      61.2 %    80.0 |
-| Pressure  1013.0 hPa  1030.0 |
-| Current      5.2 A       5.0 |  <- chữ đỏ
-| Alarms                       |
-| 18:20:05  Current over limit |
-| 18:19:41  Temperature over li|
-+------------------------------+
-```
+![Màn hình giám sát trên BBB](img/monitor-screen.png)
 
 ```
 example/
@@ -446,7 +435,12 @@ MonitorScreen::MonitorScreen(QWidget *parent)
     , m_parameters(new ParameterModel(this))
     , m_alarms(new AlarmModel(this))
 {
-    setFixedSize(320, 240);
+    setFixedSize(240, 320);
+
+    // Màn hình hẹp 240 px: chữ nhỏ hơn mặc định một chút để bảng đủ 3 cột
+    QFont smallFont = font();
+    smallFont.setPixelSize(11);
+    setFont(smallFont);
 
     m_parameters->addParameter({"Temperature", 25.0, "°C", 30.0});
     m_parameters->addParameter({"Humidity", 60.0, "%", 80.0});
@@ -462,7 +456,8 @@ MonitorScreen::MonitorScreen(QWidget *parent)
     table->setFocusPolicy(Qt::NoFocus);
     table->verticalHeader()->hide();
     table->verticalHeader()->setDefaultSectionSize(24);
-    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setSectionResizeMode(ParameterModel::ValueColumn, QHeaderView::Stretch);
     table->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     table->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
 

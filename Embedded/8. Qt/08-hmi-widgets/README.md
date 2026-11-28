@@ -101,6 +101,10 @@ Mặc định `QLabel` tự đoán chuỗi là chữ thường hay HTML. Nếu n
 
 `label->setWordWrap(true)` cho phép chữ dài xuống dòng thay vì bị cắt, hữu ích với thông báo lỗi trên màn hình hẹp. Mặc định nhãn không xuống dòng và sẽ đòi chiều rộng bằng cả dòng chữ, có thể làm vỡ bố cục.
 
+Các cách dùng ở trên khi chạy trên board:
+
+![QLabel trên BBB](img/label.png)
+
 ## QLCDNumber
 
 `QLCDNumber` hiển thị số theo kiểu LED 7 đoạn, nét to và dễ đọc từ xa. Hợp với giá trị chính của màn hình: nhiệt độ, tốc độ, bộ đếm sản phẩm.
@@ -110,6 +114,8 @@ auto *lcd = new QLCDNumber(4);            // 4 vị trí ký tự
 lcd->setSegmentStyle(QLCDNumber::Flat);
 lcd->display(1250);
 ```
+
+![QLCDNumber trên BBB](img/lcd.png)
 
 | Hàm | Ý nghĩa |
 | --- | --- |
@@ -143,6 +149,8 @@ level->setRange(0, 100);
 level->setValue(40);
 level->setFormat("%v %");        // chữ trên thanh: "40 %"
 ```
+
+![QProgressBar trên BBB](img/progress.png)
 
 | Hàm | Ý nghĩa |
 | --- | --- |
@@ -193,6 +201,8 @@ Nút chỉ có biểu tượng tiết kiệm diện tích trên màn hình nhỏ
 
 **Khóa nút tạm thời:** `setEnabled(false)` làm nút mờ đi và không nhận chạm. Dùng khi lệnh đang được thực hiện, tránh người dùng bấm liên tục gửi nhiều lệnh trùng.
 
+![Các trạng thái của QPushButton trên BBB](img/button.png)
+
 **Auto-repeat:**
 
 Tính năng **auto-repeat** rất có ích cho nút "+" và "−": giữ tay trên nút thì `clicked()` phát liên tục.
@@ -216,6 +226,8 @@ speedSlider->setSingleStep(10);     // bước khi dùng phím mũi tên
 speedSlider->setPageStep(100);      // bước khi chạm vào thanh, bên cạnh tay nắm
 speedSlider->setValue(1200);
 ```
+
+![QSlider trên BBB](img/slider.png)
 
 `setValue()` tự giới hạn giá trị trong khoảng min–max: gọi `setValue(5000)` với khoảng 0–3000 thì giá trị thành 3000.
 
@@ -256,6 +268,8 @@ threshold->setSuffix(" °C");        // hiện "75.0 °C"
 threshold->setValue(75.0);
 ```
 
+![QSpinBox trên BBB](img/spinbox.png)
+
 | Hàm | Ý nghĩa |
 | --- | --- |
 | `setRange()`, `setSingleStep()` | Khoảng giá trị và bước tăng/giảm |
@@ -286,6 +300,8 @@ auto *passEdit = new QLineEdit;
 passEdit->setEchoMode(QLineEdit::Password);     // hiện dấu chấm thay cho ký tự
 passEdit->setMaxLength(8);
 ```
+
+![QLineEdit trên BBB](img/lineedit.png)
 
 Để giới hạn nội dung hợp lệ, gắn một **validator**, đối tượng kiểm tra chuỗi nhập:
 
@@ -345,6 +361,8 @@ modeLayout->addWidget(manual);
 modeLayout->addWidget(automatic);
 ```
 
+![QCheckBox và QRadioButton trên BBB](img/checkradio.png)
+
 Ô vuông và ô tròn chọn mặc định chỉ khoảng 13 px, nhỏ so với ngón tay. Chạm vào phần chữ cũng chọn được, nhưng vẫn nên phóng to ô chọn bằng Style Sheets. Một cách khác hay dùng trên HMI là thay bằng `QPushButton` checkable: vùng chạm lớn, trạng thái dễ nhìn.
 
 ## QComboBox
@@ -360,6 +378,8 @@ baudBox->setCurrentIndex(baudBox->findData(19200));
 
 int baud = baudBox->currentData().toInt();
 ```
+
+![QComboBox trên BBB](img/combo.png)
 
 Tham số thứ hai của `addItem()` là **user data**, một `QVariant` gắn với mục. Code nên đọc `currentData()` thay vì phân tích chữ hiển thị: chữ có thể đổi khi dịch giao diện, còn dữ liệu thì không.
 
@@ -450,6 +470,8 @@ connect(box, &QMessageBox::buttonClicked, this, [this, box](QAbstractButton *but
 box->open();
 ```
 
+![QMessageBox trên BBB](img/messagebox.png)
+
 - `QMessageBox::Yes | QMessageBox::No`: các nút chuẩn, chữ trên nút theo ngôn ngữ hệ thống. Ngoài ra còn `Ok`, `Cancel`, `Retry`...
 - `setAttribute(Qt::WA_DeleteOnClose)`: hộp thoại được tạo mới mỗi lần hỏi, nên tự xóa sau khi đóng để không rò bộ nhớ.
 - `standardButton(button)`: đổi nút được bấm về giá trị `QMessageBox::StandardButton` để so sánh.
@@ -457,7 +479,7 @@ box->open();
 
 Kiểu biểu tượng: `QMessageBox::Information`, `Warning`, `Critical`, `Question`.
 
-Trên màn hình 320×240, `QMessageBox` mặc định có chữ và nút nhỏ, câu dài bị xuống dòng thành hộp cao. Nên viết câu hỏi ngắn và phóng to nút bằng Style Sheets.
+Trên màn hình 240×320, `QMessageBox` mặc định có chữ và nút nhỏ, câu dài bị xuống dòng thành hộp cao. Nên viết câu hỏi ngắn và phóng to nút bằng Style Sheets.
 
 Khi cần hộp thoại có nội dung riêng như bàn phím số hay màn hình xác nhận có nhập mật khẩu, ta tạo lớp kế thừa `QDialog`, tự đặt widget và layout bên trong, rồi gọi `accept()` hoặc `reject()` khi người dùng bấm nút OK / Cancel.
 

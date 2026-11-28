@@ -170,16 +170,7 @@ Màn hình có đồng hồ đếm 0,1 giây, giá trị nhiệt độ và hai n
 
 Trên máy tính, cảm biến được giả lập. Trên board có DS18B20, truyền đường dẫn file `w1_slave` để đọc thật.
 
-```
-+------------------------------+
-|       GUI clock: 12.3 s      |
-|                              |
-|           26.4 °C            |
-|                              |
-|      Read took 750 ms        |
-|[    Start    ][Read GUI thr.]|
-+------------------------------+
-```
+![Màn hình ThreadScreen trên BBB](img/thread-screen.png)
 
 ```
 example/
@@ -431,7 +422,7 @@ ThreadScreen::ThreadScreen(const QString &sensorPath, QWidget *parent)
     , m_infoLabel(new QLabel("Not read yet"))
     , m_startButton(new QPushButton("Start"))
 {
-    setFixedSize(320, 240);
+    setFixedSize(240, 320);
 
     QFont big = m_valueLabel->font();
     big.setPixelSize(40);
@@ -445,7 +436,7 @@ ThreadScreen::ThreadScreen(const QString &sensorPath, QWidget *parent)
     m_startButton->setMinimumHeight(44);
     blockButton->setMinimumHeight(44);
 
-    auto *buttons = new QHBoxLayout;
+    auto *buttons = new QVBoxLayout;           // màn hình dọc: xếp nút theo cột
     buttons->addWidget(m_startButton);
     buttons->addWidget(blockButton);
 

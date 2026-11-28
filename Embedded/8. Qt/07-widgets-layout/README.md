@@ -48,6 +48,8 @@ Các loại layout:
 | `QGridLayout` | Xếp theo lưới hàng × cột. Một widget có thể chiếm nhiều ô. | Các ô giá trị, bàn phím số |
 | `QFormLayout` | Xếp theo cặp label - input | Màn hình cài đặt |
 
+![Bốn loại layout trên BBB](img/layouts.png)
+
 Mỗi widget chỉ có một layout chính. Có hai cách gắn layout vào widget:
 
 ```cpp
@@ -83,7 +85,9 @@ layout->setContentsMargins(4, 4, 4, 4);   // trái, trên, phải, dưới
 layout->setSpacing(4);
 ```
 
-Lề mặc định của layout do style quyết định, thường khoảng 9–11 px mỗi phía. Trên màn hình 1920×1080 con số này không đáng kể nhưng trên 320×240 thì hai lề trái phải đã mất khoảng 20 px. Với màn hình nhỏ, ta tự đặt lề và spacing khoảng 4 px.
+Lề mặc định của layout do style quyết định, thường khoảng 9–11 px mỗi phía. Trên màn hình 1920×1080 con số này không đáng kể nhưng trên 240×320 thì hai lề trái phải đã mất khoảng 20 px. Với màn hình nhỏ, ta tự đặt lề và spacing khoảng 4 px.
+
+![Lề và spacing mặc định so với 4 px](img/margins.png)
 
 ## Stretch
 
@@ -97,11 +101,15 @@ layout->addWidget(clock);
 
 Nếu có nhiều thành phần với stretch khác 0, phần dư được chia theo tỉ lệ. Ví dụ hai widget có stretch 1 và 2 sẽ nhận phần dư theo tỉ lệ 1:2. Với `QGridLayout`, ta dùng `setRowStretch()` và `setColumnStretch()`.
 
-```
+```cpp
 auto *layout = new QHBoxLayout();
 layout->addWidget(btn1, 1);   // Stretch = 1
 layout->addWidget(btn2, 3);   // Stretch = 3
 ```
+
+Không có `addStretch()`, phần dư chia cho hai nhãn nên đồng hồ nằm lơ lửng giữa hàng. Có `addStretch()`, khoảng trống nuốt phần dư và đẩy đồng hồ sát phải. Hai hàng nút dưới cùng cho thấy tỉ lệ 1:1 và 1:3:
+
+![addStretch và stretch factor](img/stretch.png)
 
 Nếu layout có 400 px chiều rộng còn lại để chia:
 - `btn1` nhận: 1 phần → 100 px
@@ -133,20 +141,7 @@ button->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
 
 Màn hình chính của một trạm giám sát: thanh tiêu đề có tên trạm và đồng hồ, lưới 4 ô giá trị, thanh 3 nút. Giá trị trong các ô tạm thời viết cố định.
 
-```
-+------------------------------+
-| Station 01           18:15:39|
-| +------------++------------+ |
-| | Temperature||  Humidity  | |
-| |  25.4 °C   ||    61 %    | |
-| +------------++------------+ |
-| +------------++------------+ |
-| |  Pressure  ||   Speed    | |
-| |  1013 hPa  ||  1450 rpm  | |
-| +------------++------------+ |
-|[Overview] [Trend] [Settings] |
-+------------------------------+
-```
+![Màn hình chính trên BBB](img/main-screen.png)
 
 ```
 example/
@@ -225,7 +220,7 @@ MainScreen::MainScreen(QWidget *parent)
     : QWidget(parent)
     , m_clockLabel(new QLabel)
 {
-    setFixedSize(320, 240);
+    setFixedSize(240, 320);
 
     // Thanh tiêu đề: tên trạm bên trái, đồng hồ bên phải
     auto *header = new QHBoxLayout;
@@ -252,7 +247,7 @@ MainScreen::MainScreen(QWidget *parent)
 
     // Ghép ba phần theo chiều dọc; vùng giữa nhận toàn bộ chỗ trống còn lại
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(4, 4, 4, 4); // lề mặc định quá rộng cho 320x240
+    layout->setContentsMargins(4, 4, 4, 4); // lề mặc định quá rộng cho 240x320
     layout->setSpacing(4);
     layout->addLayout(header);
     layout->addLayout(grid, 1);             // stretch = 1
@@ -275,7 +270,7 @@ QFrame *MainScreen::createTile(const QString &title, const QString &value)
 
     // Cỡ chữ theo pixel để giống nhau trên máy tính và trên board
     QFont valueFont = valueLabel->font();
-    valueFont.setPixelSize(24);
+    valueFont.setPixelSize(20);
     valueFont.setBold(true);
     valueLabel->setFont(valueFont);
 
@@ -317,12 +312,12 @@ int main(int argc, char *argv[])
     MainScreen screen;
 
     if (QGuiApplication::platformName() == "linuxfb") {
-        // Trên board: bỏ viền và chiếm toàn màn hình 320x240
+        // Trên board: bỏ viền và chiếm toàn màn hình 240x320
         screen.setWindowFlags(Qt::FramelessWindowHint);
         screen.showFullScreen();
     } else {
         // Trên máy tính: giả lập kích thước màn hình ILI9341
-        screen.setFixedSize(320, 240);
+        screen.setFixedSize(240, 320);
         screen.show();
     }
 
@@ -335,7 +330,7 @@ int main(int argc, char *argv[])
 ::::
 
 :::warning Cỡ chữ theo point có thể khác trên board
-Cỡ chữ theo point (`setPointSize`) được đổi ra pixel dựa trên DPI của màn hình. Qt tính DPI từ kích thước vật lý mà driver báo. Driver framebuffer của màn hình SPI thường không báo đúng kích thước này, nên chữ trên board có thể to hoặc nhỏ hơn hẳn trên máy tính. Với màn hình cố định 320×240, dùng `setPixelSize` để chữ có cùng số điểm ảnh ở mọi nơi. Nếu vẫn muốn dùng point, khai báo kích thước vật lý thật của màn hình cho plugin linuxfb bằng tham số `mmsize`, ví dụ `linuxfb:fb=/dev/fb1:mmsize=57x43`.
+Cỡ chữ theo point (`setPointSize`) được đổi ra pixel dựa trên DPI của màn hình. Qt tính DPI từ kích thước vật lý mà driver báo. Driver framebuffer của màn hình SPI thường không báo đúng kích thước này, nên chữ trên board có thể to hoặc nhỏ hơn hẳn trên máy tính. Với màn hình cố định 240×320, dùng `setPixelSize` để chữ có cùng số điểm ảnh ở mọi nơi. Nếu vẫn muốn dùng point, khai báo kích thước vật lý thật của màn hình cho plugin linuxfb bằng tham số `mmsize`, ví dụ `linuxfb:fb=/dev/fb1:mmsize=43x57`. Một cách khác khi chỉ muốn chữ có cùng cỡ như trên máy tính là đặt biến môi trường `QT_FONT_DPI=96`; các ảnh chụp trên board trong chuỗi bài dùng cách này.
 :::
 
 ### Build và chạy

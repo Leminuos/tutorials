@@ -1,10 +1,10 @@
-## Vì sao có Qt Quick, và vì sao để tới phần tùy chọn
+## Vì sao có Qt Quick và vì sao để tới phần tùy chọn
 
-Qt Widgets mô tả giao diện bằng C++: tạo đối tượng, đặt thuộc tính, nối signal. **Qt Quick** mô tả giao diện bằng ngôn ngữ **QML**: ta viết "màn hình có những gì và chúng liên hệ với nhau thế nào", Qt lo phần còn lại. Qt Quick mạnh ở giao diện động: chuyển trang có hiệu ứng, danh sách cuộn mượt, thành phần co giãn theo nội dung.
+Qt Widgets mô tả giao diện bằng C++: tạo đối tượng, đặt thuộc tính, nối signal. Qt Quick mô tả giao diện bằng ngôn ngữ QML: ta viết "màn hình có những gì và chúng liên hệ với nhau thế nào", Qt lo phần còn lại. Qt Quick mạnh ở giao diện động: chuyển trang có hiệu ứng, danh sách cuộn mượt, thành phần co giãn theo nội dung.
 
-Qt Quick vẽ bằng **scene graph**, được thiết kế cho GPU. Trên board có GPU (i.MX6, i.MX8, Raspberry Pi, AM57x...), với plugin `eglfs`, giao diện Qt Quick mượt hơn Widgets. Trên BBB + ILI9341 không dùng GPU, Qt Quick phải chạy bằng **backend phần mềm** (software adaptation): chạy được, nhưng chậm hơn và thiếu một số tính năng như shader effect. Vì vậy với BBB + ILI9341, Widgets là lựa chọn chính; Qt Quick đáng chọn khi dự án chuyển sang board có GPU.
+Qt Quick vẽ bằng **scene graph**, được thiết kế cho GPU. Trên board có GPU (i.MX6, i.MX8, Raspberry Pi, AM57x...), với plugin `eglfs`, giao diện Qt Quick mượt hơn Widgets. Trên BBB + ILI9341 không dùng GPU, Qt Quick phải chạy bằng backend phần mềm (software adaptation): chạy được, nhưng chậm hơn và thiếu một số tính năng như shader effect. Vì vậy với BBB + ILI9341, Widgets là lựa chọn chính; Qt Quick đáng chọn khi dự án chuyển sang board có GPU.
 
-Ví dụ trong bài vẫn giữ khung 320×240 và chạy được trên BBB bằng backend phần mềm, để dễ so sánh với cách làm bằng Widgets.
+Ví dụ trong bài vẫn giữ khung 240×320 và chạy được trên BBB bằng backend phần mềm, để dễ so sánh với cách làm bằng Widgets.
 
 Cài module trên Ubuntu:
 
@@ -109,15 +109,7 @@ Khi platform plugin không hỗ trợ OpenGL (như `linuxfb`), Qt Quick tự ch�
 
 Màn hình bộ đếm viết hoàn toàn bằng QML: số lớn chuyển màu đỏ khi vượt ±10, dòng trạng thái, ba nút "Step", "Mode", "Reset". Nút là component tự làm `SimpleButton`. Phần C++ chỉ có vài dòng để nạp QML.
 
-```
-+------------------------------+
-|                              |
-|              3               |
-|            Normal            |
-|                              |
-|[ Step ][ Mode: up ][ Reset  ]|
-+------------------------------+
-```
+![Bộ đếm QML trên BBB](img/qml-counter.png)
 
 ```
 example/
@@ -207,8 +199,8 @@ import QtQuick.Window 2.15
 
 Window {
     id: window
-    width: 320
-    height: 240
+    width: 240
+    height: 320
     visible: true
     title: "QML Counter"
     color: "#202428"
@@ -236,7 +228,7 @@ Window {
         font.pixelSize: 16
     }
 
-    Row {
+    Column {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 8
         anchors.horizontalCenter: parent.horizontalCenter
@@ -261,7 +253,7 @@ Window {
 - `property int count: 0`, `property bool countingUp`: trạng thái của màn hình, khai báo ngay trong QML. Với logic lớn hơn, trạng thái nên nằm trong một lớp C++ và được đưa vào QML (Bài 32).
 - `readonly property bool overLimit: ...`: thuộc tính tính từ `count`, chỉ đọc.
 - `text: window.count` và `color: ...`: binding; không có code cập nhật giao diện nào.
-- `Row`: xếp ba nút theo hàng, cách nhau 6 px; `anchors` đặt hàng nút sát đáy và giữa màn hình.
+- `Column`: xếp ba nút theo cột, cách nhau 6 px; `anchors` đặt cột nút sát đáy và giữa màn hình.
 - `onClicked: window.count += ...`: handler chỉ đổi dữ liệu, giao diện tự theo.
 :::
 

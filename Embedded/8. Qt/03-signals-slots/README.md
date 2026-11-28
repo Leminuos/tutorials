@@ -164,7 +164,7 @@ Phần lớn trường hợp không cần tự ngắt vì kết nối tự hủy
 
 ## Ví dụ
 
-Ta làm một màn hình 320×240 hiển thị cảm biến nhiệt độ giả lập `TemperatureSensor`. Nút "Read" đọc một mẫu mới (mỗi lần nóng thêm 8 độ), nút "Reset" đưa nhiệt độ về 25 độ. Khi nhiệt độ đạt ngưỡng 60 độ, dòng trạng thái đổi thành "Overheat!".
+Ta làm một màn hình 240×320 hiển thị cảm biến nhiệt độ giả lập `TemperatureSensor`. Nút "Read" đọc một mẫu mới (mỗi lần nóng thêm 8 độ), nút "Reset" đưa nhiệt độ về 25 độ. Khi nhiệt độ đạt ngưỡng 60 độ, dòng trạng thái đổi thành "Overheat!".
 
 ```
 example/
@@ -176,16 +176,7 @@ example/
 +-- main.cpp
 ```
 
-```
-+------------------------------+
-|                              |
-|           33.0 °C            |  <- m_valueLabel
-|            Normal            |  <- m_statusLabel
-| +------------++------------+ |
-| |    Read    ||   Reset    | |
-| +------------++------------+ |
-+------------------------------+
-```
+![Màn hình SensorPanel trên BBB](img/sensor-panel.png)
 
 :::: code-group
 ```cmake [CMakeLists.txt]
@@ -355,7 +346,7 @@ SensorPanel::SensorPanel(QWidget *parent)
     , m_valueLabel(new QLabel)
     , m_statusLabel(new QLabel)
 {
-    setFixedSize(320, 240);
+    setFixedSize(240, 320);
 
     QFont bigFont = m_valueLabel->font();
     bigFont.setPointSize(40);

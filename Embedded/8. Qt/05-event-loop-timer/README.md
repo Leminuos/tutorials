@@ -121,16 +121,7 @@ Màn hình dùng ba timer và `Counter`, một lớp bộ đếm nhỏ kế th�
 
 Nút "Block 3 s" cố ý gọi `sleep` để thấy giao diện đứng như thế nào.
 
-```
-+------------------------------+
-|              12              |  <- giá trị Counter
-|     Tick: 15 | Real: 15 s    |  <- đồng hồ
-|            Active            |  <- trạng thái chờ
-| +-------------++-----------+ |
-| |     Run     || Block 3 s | |
-| +-------------++-----------+ |
-+------------------------------+
-```
+![Màn hình TimerPanel trên BBB](img/timer-panel.png)
 
 ```
 example/
@@ -243,7 +234,7 @@ TimerPanel::TimerPanel(QWidget *parent)
     , m_statusLabel(new QLabel("Active"))
     , m_runButton(new QPushButton("Run"))
 {
-    setFixedSize(320, 240);
+    setFixedSize(240, 320);
 
     QFont bigFont = m_valueLabel->font();
     bigFont.setPointSize(40);

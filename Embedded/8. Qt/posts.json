@@ -93,7 +93,7 @@
     "title": "Custom widget với QPainter",
     "date": "28-09-2026",
     "author": "Peizzon",
-    "description": "Tự vẽ đồng hồ kim, đèn trạng thái và đồ thị cuộn bằng QPainter; cache phần tĩnh và chỉ vẽ lại vùng thay đổi trên CPU yếu.",
+    "description": "Tự vẽ widget bằng QPainter qua ví dụ biểu tượng pin: cơ chế vẽ, pen/brush, tính hình học và gợi ý kích thước.",
     "image": "img/qt.png",
     "tags": ["qt"]
   },
@@ -175,6 +175,15 @@
     "date": "28-09-2026",
     "author": "Peizzon",
     "description": "ListView với model C++ của Bài 10, State và Transition cho bảng cảnh báo, animation và giới hạn của nó khi vẽ bằng CPU.",
+    "image": "img/qt.png",
+    "tags": ["qt"]
+  },
+
+  "21-qt-test": {
+    "title": "Kiểm thử với Qt Test",
+    "date": "23-11-2026",
+    "author": "Peizzon",
+    "description": "Viết unit test cho logic Qt bằng Qt Test: macro kiểm tra, test theo bảng dữ liệu, QSignalSpy, giả lập thao tác và chạy qua CTest.",
     "image": "img/qt.png",
     "tags": ["qt"]
   }
