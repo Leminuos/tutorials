@@ -210,6 +210,208 @@ Màu viết dạng `#rrggbb`, dạng tên (red, white) hoặc `rgb(45, 108, 223)
 
 Tiền tố `qproperty-` cho phép đặt bất kỳ property nào khai báo bằng `Q_PROPERTY`, kể cả của widget tự viết. Nhờ vậy, màu của widget tự vẽ cũng được quản lý chung trong style sheet thay vì viết cứng trong code.
 
+## Ảnh 9-slice với border-image
+
+`border-radius` và gradient cho ra nút phẳng, gọn. Khi nhà thiết kế giao diện muốn nút có độ nổi, card có bóng đổ hoặc khung có hoạ tiết, những thứ QSS không vẽ được, cách làm quen thuộc là dùng ảnh. Vấn đề: ảnh có một kích thước cố định, còn nút thì rộng hẹp tuỳ chữ và layout. Phóng to cả ảnh làm góc bo bị kéo méo.
+
+Kỹ thuật **9-slice** chia ảnh nguồn thành 9 vùng bằng 4 đường cắt rồi mỗi vùng được kéo giãn theo cách riêng:
+
+![Ảnh nguồn chia 9 vùng và kết quả](img/nine-slice.png)
+
+- 4 góc: giữ nguyên kích thước nên góc bo luôn tròn đều.
+- 4 cạnh: cạnh trên, dưới kéo theo chiều ngang; cạnh trái, phải kéo theo chiều dọc.
+- Vùng giữa: kéo theo cả hai chiều.
+
+Thuộc tính `border-image` của QSS làm đúng việc này:
+
+```css
+QPushButton {
+    border-image: url(:/img/btn-normal.png) 10 10 10 10 stretch stretch;
+    border-width: 10px;
+}
+QPushButton:pressed {
+    border-image: url(:/img/btn-pressed.png) 10 10 10 10 stretch stretch;
+    padding-top: 2px;   /* chữ dịch xuống theo mặt nút */
+}
+```
+
+- Bốn số sau `url()` là khoảng cắt tính từ mép trên, phải, dưới, trái của ảnh nguồn, đơn vị là điểm ảnh của ảnh.
+- `border-width` là độ dày của viền khi vẽ ra. Để cạnh không bị co giãn, đặt bằng đúng khoảng cắt. Thiếu `border-width` thì viền có độ dày 0 và chỉ vùng giữa được vẽ.
+- Hai từ khoá cuối là cách lấp cạnh theo chiều ngang và chiều dọc: `stretch` (kéo giãn), `repeat` (lặp lại, có thể cắt ở cuối), `round` (lặp lại, co cho vừa số lần nguyên).
+- `border-width` cũng là một phần của mô hình hộp, nên nội dung tự lùi vào trong đúng bằng phần viền ảnh.
+
+Kết hợp với trạng thái như mọi thuộc tính khác: mỗi trạng thái một ảnh. Ảnh pressed dưới đây tối hơn, mất phần chân bên dưới, còn chữ dịch xuống 2 px nhờ `padding-top` nên nút trông như bị ấn xuống. Card bên dưới có bóng đổ nằm sẵn trong ảnh: viền ảnh rộng 16 px gồm 8 px bóng mờ và 8 px góc bo:
+
+![Nút và card dùng border-image](img/border-image.png)
+
+```css
+QFrame#card {
+    border-image: url(:/img/card.png) 16 16 16 16 stretch stretch;
+    border-width: 16px;
+}
+```
+
+:::tip Bóng đổ trong ảnh rẻ hơn bóng tính lúc chạy
+Qt có `QGraphicsDropShadowEffect` để tạo bóng đổ cho widget. Hiệu ứng này vẽ widget ra ảnh tạm rồi làm mờ ảnh đó, mỗi lần widget vẽ lại. Trên BBB không có GPU, làm mờ là phép tính nặng: một card có hiệu ứng bóng có thể vẽ chậm hơn hàng chục lần. Với `border-image`, bóng đã được làm mờ sẵn khi tạo ảnh; lúc chạy chỉ còn 9 lần chép ảnh nhỏ.
+:::
+
+Ảnh nguồn nên nhỏ, chỉ cần lớn hơn hai lần khoảng cắt một chút (ảnh nút ở đây là 32×32, card 48×48) và đặt trong file `.qrc`. Trên thiết bị nhúng có thể vẽ ảnh bằng bất kỳ công cụ đồ hoạ nào; chỉ cần nền trong suốt và ghi lại khoảng cắt khi xuất ảnh.
+
+## Theme token
+
+Một file QSS thật cho cả ứng dụng có vài trăm dòng, mã màu `#2d6cdf` lặp lại ở hàng chục chỗ. Muốn đổi màu chủ đạo, hoặc có thêm một theme tối cho ca đêm, ta phải tìm và thay từng chỗ. QSS không có biến như CSS của web, nên ta tự làm một bước thay thế lúc nạp:
+
+- File QSS viết **token** thay cho giá trị: `@primary`, `@text`, `@border`.
+- Mỗi theme là một file JSON gán giá trị cho các token.
+- Lúc khởi động hoặc khi đổi theme, đọc cả hai, thay token bằng giá trị, rồi `setStyleSheet()`.
+
+:::: code-group
+```css [style.qss]
+QWidget#screen { background: @background; }
+QWidget#header { background: @primary; }
+QWidget#header QLabel { color: @on-primary; font-weight: bold; }
+QLabel { color: @text; }
+QPushButton {
+    background: @surface; color: @text;
+    border: 1px solid @border; border-radius: 6px; min-height: 36px;
+}
+QPushButton:checked { background: @primary; color: @on-primary; border-color: @primary; }
+```
+
+```json [light.json]
+{
+  "background": "#f2f4f7", "surface": "#ffffff", "border": "#c4c9d2",
+  "primary": "#2d6cdf", "on-primary": "#ffffff",
+  "text": "#1d2430", "text-muted": "#6b7380"
+}
+```
+
+```json [dark.json]
+{
+  "background": "#14181e", "surface": "#232a33", "border": "#3a4350",
+  "primary": "#4f8df5", "on-primary": "#0b1220",
+  "text": "#e6eaf0", "text-muted": "#8a94a3"
+}
+```
+
+```cpp [theme.cpp]
+#include <QApplication>
+#include <QDebug>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <algorithm>
+
+// Thay mọi @tên trong QSS bằng giá trị trong JSON
+QString applyTokens(QString qss, const QJsonObject &tokens)
+{
+    // Thay tên dài trước, để "@primary" không ăn mất một phần của "@primary-dark"
+    QStringList keys = tokens.keys();
+    std::sort(keys.begin(), keys.end(),
+              [](const QString &a, const QString &b) { return a.size() > b.size(); });
+    for (const QString &key : keys)
+        qss.replace('@' + key, tokens.value(key).toString());
+
+    // QSS im lặng bỏ qua giá trị sai, nên tự báo token còn sót
+    const QRegularExpression leftover("@[A-Za-z][\\w-]*");
+    auto it = leftover.globalMatch(qss);
+    while (it.hasNext())
+        qWarning() << "Theme: token chưa có giá trị" << it.next().captured(0);
+    return qss;
+}
+
+QString readFile(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    return QString::fromUtf8(file.readAll());
+}
+
+void loadTheme(QApplication &app, const QString &name)
+{
+    const QJsonObject tokens =
+        QJsonDocument::fromJson(readFile(":/styles/" + name + ".json").toUtf8()).object();
+    app.setStyleSheet(applyTokens(readFile(":/styles/style.qss"), tokens));
+}
+```
+::: explain [Giải thích chi tiết]
+- `std::sort` theo độ dài giảm dần: nếu có cả `primary` và `primary-dark`, thay `@primary` trước sẽ biến `@primary-dark` thành `#2d6cdf-dark`. Thay tên dài trước thì tránh được.
+- Token không có trong JSON được giữ nguyên dạng `@tên`. Qt gặp giá trị không hợp lệ thì lặng lẽ bỏ qua đúng khai báo đó, các khai báo khác vẫn áp dụng, và không in cảnh báo gì. Vì vậy hàm tự tìm các `@tên` còn sót bằng `QRegularExpression` và in ra, để phát hiện ngay khi theme mới thiếu một token.
+- `loadTheme(app, "dark")` gọi được lúc đang chạy để đổi theme. Đây là một lần `setStyleSheet()` cho cả ứng dụng, chỉ dùng khi người dùng đổi theme, không dùng cho trạng thái thay đổi liên tục.
+:::
+::::
+
+Cùng một màn hình, chỉ khác file JSON:
+
+![Một file QSS với hai bộ token sáng và tối](img/theme-tokens.png)
+
+Đặt tên token theo vai trò (`primary`, `surface`, `text-muted`), không theo màu (`blue`, `gray`). Theme tối có `primary` là một màu xanh sáng hơn chứ không phải màu khác hẳn; tên theo vai trò vẫn đúng ở mọi theme.
+
+Mã màu trong JSON cũng dùng được cho widget tự vẽ: truyền giá trị vào `qproperty-` trong QSS (`Gauge { qproperty-needleColor: @primary; }`), hoặc đọc thẳng `QJsonObject` khi tạo widget.
+
+## Widget tự viết và QSS
+
+Widget tự viết (như `Battery` ở [Bài 11](../11-custom-widgets/README.md)) cũng là một lớp nên có thể chọn bằng tên lớp trong QSS. Nhưng có vài điều kiện mà lớp có sẵn của Qt đã làm hộ:
+
+![Lớp con của QWidget với QSS: bốn trường hợp](img/custom-qss.png)
+
+Cả bốn ô trong ảnh dùng cùng một quy tắc:
+
+```css
+hmi--StatusTile, PlainTile {
+    background: #fff3cd;
+    border: 2px solid #f0aa00;
+    border-radius: 8px;
+}
+hmi--StatusTile { qproperty-ledColor: #2e9d4f; }
+```
+
+### Selector theo tên lớp
+
+- Tên lớp trong QSS là tên mà meta-object báo, tức tên moc sinh ra từ `Q_OBJECT`. Lớp thiếu `Q_OBJECT` thì meta-object của nó là của lớp cha, nên với QSS, `PlainTile` vẫn là `QWidget` và selector `PlainTile` không khớp (ô 4).
+- Lớp nằm trong namespace thì viết `::` thành `--`: `hmi::StatusTile` là `hmi--StatusTile`.
+- Như mọi lớp khác, selector theo tên lớp cũng khớp các lớp con: `hmi--StatusTile` áp cho mọi lớp kế thừa nó. Thêm dấu chấm ở đầu (`.hmi--StatusTile`) để chỉ khớp đúng lớp đó.
+
+### Vẽ nền theo QSS
+
+Ô 1 có `Q_OBJECT`, selector khớp, mà vẫn không có nền và viền. Lý do: với `QWidget` thông thường, QSS chỉ thay đổi cách style vẽ. Ai đó phải gọi style để vẽ. Các widget có sẵn như `QPushButton`, `QFrame` gọi trong `paintEvent()` của chúng. Lớp kế thừa trực tiếp từ `QWidget` thì có hai cách:
+
+**Không tự vẽ gì:** bật thuộc tính để Qt vẽ nền theo QSS trước khi gọi `paintEvent()` (ô 2):
+
+```cpp
+tile->setAttribute(Qt::WA_StyledBackground);
+```
+
+**Có tự vẽ:** trong `paintEvent()`, nhờ style vẽ nền trước, rồi mới vẽ phần riêng lên trên (ô 3):
+
+```cpp
+void StatusTile::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+
+    // 1. Nền, viền, bo góc theo QSS
+    QStyleOption option;
+    option.initFrom(this);
+    style()->drawPrimitive(QStyle::PE_Widget, &option, &painter, this);
+
+    // 2. Phần riêng: đèn LED, màu lấy từ qproperty-ledColor
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(m_ledColor);
+    painter.drawEllipse(QPointF(18, height() / 2.0), 8, 8);
+}
+```
+
+- `QStyleOption::initFrom(this)` chép trạng thái của widget (kích thước, enabled, palette) vào option để style biết vẽ cái gì, ở đâu.
+- `PE_Widget` là "phần tử nền của một widget". Khi có QSS, style vẽ đúng `background`, `border`, `border-radius` của quy tắc khớp với widget.
+- `m_ledColor` là `Q_PROPERTY(QColor ledColor ...)`, được QSS đặt qua `qproperty-ledColor`. Như vậy cả nền lẫn màu riêng của widget tự vẽ đều nằm trong file QSS, đổi theme không cần sửa code.
+
+:::note qproperty- chỉ áp dụng một lần
+Giá trị `qproperty-` được ghi vào property khi widget được polish, thường là lúc widget hiện lần đầu. Đổi property bằng code sau đó thì giá trị trong code thắng, cho tới lần polish tiếp theo (`setStyleSheet()` mới hoặc `unpolish`/`polish`).
+:::
+
 ## Đổi giao diện theo trạng thái
 
 HMI hay cần đổi màu theo trạng thái: nhãn nhiệt độ hiển thị màu bình thường nhưng chuyển sang nền đỏ khi vượt ngưỡng. Cách không nên làm là gọi `setStyleSheet()` mỗi lần giá trị thay đổi:

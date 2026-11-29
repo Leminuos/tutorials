@@ -137,6 +137,43 @@ button->setMinimumHeight(44);
 button->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
 ```
 
+## Khi nào được đặt toạ độ tuyệt đối
+
+Màn hình của ta cố định 240×320, không bao giờ đổi kích thước nên rất dễ nghĩ rằng cứ tính sẵn toạ độ rồi `setGeometry()` cho nhanh. Vấn đề là kích thước màn hình không phải thứ duy nhất thay đổi. Chữ trên nút thay đổi khi dịch sang ngôn ngữ khác, cỡ font trên board có thể khác trên máy tính và một nút mới thêm vào giữa sẽ đẩy mọi thứ ra phía sau. Toạ độ cứng không biết gì về những thay đổi đó:
+
+![Cùng ba nút đặt bằng toạ độ cứng và bằng layout](img/absolute-text.png)
+
+Hàng trên, mỗi nút được đặt cứng 56×30: "Start" vừa khung nhưng "Khởi động" và chữ cỡ 24 px bị cắt. Hàng dưới, cùng ba nút trong `QHBoxLayout`: layout hỏi `sizeHint()` của từng nút và cấp đủ chỗ cho chữ.
+
+Tuy vậy, có những thứ vốn không thuộc về hàng hay cột nào: một badge nhỏ đè lên góc ô giá trị, một thông báo (toast) nổi lên trên nội dung trong hai giây. Layout chỉ biết xếp widget cạnh nhau, không xếp chồng lên nhau nên những thứ này phải đặt bằng toạ độ:
+
+![Badge và toast đặt bằng toạ độ tuyệt đối](img/absolute-overlay.png)
+
+Ngay cả khi được phép thì toạ độ cũng không viết bằng số cố định theo màn hình. Có hai quy tắc:
+- Tính theo `rect()`, `width()`, `height()` của widget cha, không theo màn hình. Badge ở góc trên phải của ô là `width() - d`, đúng với mọi kích thước ô.
+- Đặt lại trong `resizeEvent()` của cha. Lúc constructor chạy, layout chưa tính kích thước nên `width()` của cha vẫn chưa phải kích thước thật. `resizeEvent()` được gọi mỗi khi layout cấp kích thước mới.
+
+```cpp
+// Badge là con của ô nhưng KHÔNG thêm vào layout của ô
+m_badge = new QLabel(QString::number(alarms), this);
+
+void ValueTile::resizeEvent(QResizeEvent *event)
+{
+    QFrame::resizeEvent(event);
+    const int d = 20;                                 // đường kính badge
+    m_badge->setGeometry(width() - d - 3, 3, d, d);   // tính theo kích thước của ô
+    m_badge->raise();                                 // nằm trên các con khác
+}
+```
+
+- Widget con không nằm trong layout thì layout bỏ qua nó: không đặt vị trí, không tính vào kích thước.
+- `raise()` đưa widget lên trên cùng trong số các anh em. Widget tạo sau nằm trên widget tạo trước, nhưng các widget mà layout tạo thêm về sau có thể đè lên badge, nên gọi `raise()` cho chắc.
+- Toast trong ảnh làm theo đúng cách đó: là con của `MainScreen`, nằm ngoài layout, được căn giữa và đặt cách đáy 56 px trong `resizeEvent()` của `MainScreen`.
+
+:::tip Kiểm tra nhanh
+Nếu đổi `QT_FONT_DPI` từ 96 lên 120 mà giao diện vẫn đọc được, bố cục của ta đủ chắc chắn để chạy trên board. Widget đặt bằng toạ độ cứng thường lộ ra ngay ở phép thử này.
+:::
+
 ## Ví dụ
 
 Màn hình chính của một trạm giám sát: thanh tiêu đề có tên trạm và đồng hồ, lưới 4 ô giá trị, thanh 3 nút. Giá trị trong các ô tạm thời viết cố định.

@@ -73,7 +73,7 @@ Màn hình giám sát bằng QML, dùng lại hai lớp C++ không sửa gì:
 
 | Lớp | Vai trò |
 |---|---|
-| `SensorBackend` | Lớp cầu nối cho QML (xây dựng ở Bài 32): property `temperature`, `limit`, `state` (`Normal`, `Alarm`, `SensorError`) có NOTIFY; tự đọc cảm biến theo timer; signal `stateChanged` |
+| `SensorBackend` | Lớp cầu nối cho QML (xây dựng ở [Bài 22](../22-cpp-qml-integration/README.md)): property `temperature`, `limit`, `state` (`Normal`, `Alarm`, `SensorError`) có NOTIFY; tự đọc cảm biến theo timer; signal `stateChanged` |
 | `AlarmModel` | `QAbstractListModel` chứa danh sách cảnh báo, mới nhất ở trên; `addAlarm(QString)` thêm một dòng kèm giờ |
 
 Giao diện gồm:

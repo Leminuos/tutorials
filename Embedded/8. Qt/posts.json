@@ -57,7 +57,7 @@
     "title": "Widget cơ bản và Layout",
     "date": "28-09-2026",
     "author": "Peizzon",
-    "description": "QWidget, QHBoxLayout, QVBoxLayout, QGridLayout, stretch và margin, toàn màn hình không viền trên linuxfb với màn hình 320×240.",
+    "description": "QWidget, QHBoxLayout, QVBoxLayout, QGridLayout, stretch và margin, toàn màn hình không viền trên linuxfb với màn hình dọc 240×320, khi nào được đặt toạ độ tuyệt đối.",
     "image": "img/qt.png",
     "tags": ["qt"]
   },
@@ -93,7 +93,7 @@
     "title": "Custom widget với QPainter",
     "date": "28-09-2026",
     "author": "Peizzon",
-    "description": "Tự vẽ widget bằng QPainter qua ví dụ biểu tượng pin: cơ chế vẽ, pen/brush, tính hình học và gợi ý kích thước.",
+    "description": "Tự vẽ widget bằng QPainter qua ví dụ biểu tượng pin: cơ chế vẽ, pen/brush, tính hình học, gợi ý kích thước; QPainterPath, clip, transform, tô màu icon, cache pixmap và đo chữ qua ví dụ đồng hồ đo Gauge.",
     "image": "img/qt.png",
     "tags": ["qt"]
   },
@@ -102,7 +102,7 @@
     "title": "Style Sheets (QSS)",
     "date": "28-09-2026",
     "author": "Peizzon",
-    "description": "Cú pháp QSS, bộ chọn theo objectName và property, sub-control, Qt Resource và đổi màu theo trạng thái cảnh báo.",
+    "description": "Cú pháp QSS, bộ chọn theo objectName và property, sub-control, Qt Resource, ảnh 9-slice với border-image, theme token, QSS cho widget tự viết và đổi màu theo trạng thái cảnh báo.",
     "image": "img/qt.png",
     "tags": ["qt"]
   },
@@ -116,7 +116,34 @@
     "tags": ["qt"]
   },
 
-  "14-cross-compile-setup": {
+  "14-touch-input": {
+    "title": "Cảm ứng trên linuxfb",
+    "date": "29-11-2026",
+    "author": "Peizzon",
+    "description": "libinput, evdevtouch hay tslib, biến TSLIB_*, hiệu chỉnh màn hình điện trở và pointercal, cuộn bằng QScroller và phân biệt kéo với chạm.",
+    "image": "img/qt.png",
+    "tags": ["qt"]
+  },
+
+  "15-hmi-architecture": {
+    "title": "Kiến trúc app HMI nhiều màn hình",
+    "date": "29-11-2026",
+    "author": "Peizzon",
+    "description": "Khung ứng dụng với tab bar, QStackedWidget và trang con có nút back, bottom sheet thay cho QDialog, nút tự vẽ bằng QAbstractButton và hitButton, tách logic ra static lib.",
+    "image": "img/qt.png",
+    "tags": ["qt"]
+  },
+
+  "16-qt-charts": {
+    "title": "Qt Charts trên board không GPU",
+    "date": "29-11-2026",
+    "author": "Peizzon",
+    "description": "QChartView, QLineSeries và QAreaSeries, cập nhật bằng replace(), trục thời gian và đồng hồ đơn điệu, bỏ trang trí và tự đặt vùng vẽ, đo chi phí vẽ và giảm số điểm cho màn hình 240×320.",
+    "image": "img/qt.png",
+    "tags": ["qt"]
+  },
+
+  "17-cross-compile-setup": {
     "title": "Chuẩn bị môi trường cross-compile cho BBB",
     "date": "28-09-2026",
     "author": "Peizzon",
@@ -125,7 +152,7 @@
     "tags": ["qt"]
   },
 
-  "15-remote-deploy-debug": {
+  "18-remote-deploy-debug": {
     "title": "Build, deploy và debug từ xa",
     "date": "28-09-2026",
     "author": "Peizzon",
@@ -134,7 +161,7 @@
     "tags": ["qt"]
   },
 
-  "16-logging": {
+  "19-logging": {
     "title": "Logging với QLoggingCategory",
     "date": "28-09-2026",
     "author": "Peizzon",
@@ -143,7 +170,7 @@
     "tags": ["qt"]
   },
 
-  "17-qml-basics": {
+  "20-qml-basics": {
     "title": "QML cơ bản",
     "date": "28-09-2026",
     "author": "Peizzon",
@@ -152,7 +179,7 @@
     "tags": ["qt"]
   },
 
-  "18-quick-layouts-controls": {
+  "21-quick-layouts-controls": {
     "title": "Bố cục và Qt Quick Controls",
     "date": "28-09-2026",
     "author": "Peizzon",
@@ -161,7 +188,7 @@
     "tags": ["qt"]
   },
 
-  "19-cpp-qml-integration": {
+  "22-cpp-qml-integration": {
     "title": "Kết nối C++ với QML",
     "date": "28-09-2026",
     "author": "Peizzon",
@@ -170,7 +197,7 @@
     "tags": ["qt"]
   },
 
-  "20-model-animation-state": {
+  "23-model-animation-state": {
     "title": "Model, Animation và State",
     "date": "28-09-2026",
     "author": "Peizzon",
@@ -179,11 +206,38 @@
     "tags": ["qt"]
   },
 
-  "21-qt-test": {
+  "24-qt-test": {
     "title": "Kiểm thử với Qt Test",
     "date": "23-11-2026",
     "author": "Peizzon",
     "description": "Viết unit test cho logic Qt bằng Qt Test: macro kiểm tra, test theo bảng dữ liệu, QSignalSpy, giả lập thao tác và chạy qua CTest.",
+    "image": "img/qt.png",
+    "tags": ["qt"]
+  },
+
+  "25-i18n-resources": {
+    "title": "Đa ngôn ngữ và resource",
+    "date": "29-11-2026",
+    "author": "Peizzon",
+    "description": "tr(), lupdate/lrelease và QTranslator, đổi ngôn ngữ khi đang chạy, QLocale cho số và ngày giờ, tổ chức .qrc, Q_INIT_RESOURCE khi resource nằm trong static lib, font tiếng Việt trên thiết bị nhúng.",
+    "image": "img/qt.png",
+    "tags": ["qt"]
+  },
+
+  "26-system-integration": {
+    "title": "App nói chuyện với hệ thống",
+    "date": "29-11-2026",
+    "author": "Peizzon",
+    "description": "Ghi file an toàn bằng QSaveFile, điều khiển đèn nền qua sysfs, chạy chương trình khác bằng QProcess, QNetworkInterface, QStorageInfo, QDateTime và QTimeZone trên board không có pin giữ giờ.",
+    "image": "img/qt.png",
+    "tags": ["qt"]
+  },
+
+  "27-ipc-localsocket": {
+    "title": "IPC bằng QLocalSocket và JSON Lines",
+    "date": "29-11-2026",
+    "author": "Peizzon",
+    "description": "Tách giao diện và tiến trình nền, QLocalServer/QLocalSocket, bản tin JSON Lines, đóng khung khi đọc thiếu, tự kết nối lại với thời gian chờ tăng dần, đọc SQLite ở chế độ chỉ đọc với WAL.",
     "image": "img/qt.png",
     "tags": ["qt"]
   }

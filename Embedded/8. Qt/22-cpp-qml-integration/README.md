@@ -62,7 +62,7 @@ Màn hình nhiệt độ dùng lại ba lớp C++ có sẵn, không sửa dòng 
 
 | Lớp | Vai trò |
 |---|---|
-| `Hardware`, `createHardware(bool simulate)` | Cảm biến nhiệt độ và rơ-le, bản thật (LM75 qua I2C, GPIO) hoặc giả lập; xây dựng ở Bài 17 |
+| `Hardware`, `createHardware(bool simulate)` | Cảm biến nhiệt độ và rơ-le, bản thật (LM75 qua I2C, GPIO) hoặc giả lập |
 | `AlarmMonitor` | `poll()` đọc cảm biến, phát `valueRead(double)` và `stateChanged(State)`; `State` là `Normal`, `Alarm`, `SensorError`; ngưỡng có trễ |
 | `Counter` | Bộ đếm kế thừa `QObject`, property `value` đọc/ghi được, signal `valueChanged(int)` |
 

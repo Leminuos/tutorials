@@ -453,7 +453,7 @@ File test nhận tham số để chọn test và định dạng kết quả:
 
 ### Chạy trên board
 
-Test logic thuần nên chạy trên máy tính là chính. Chạy thêm trên board khi muốn chắc code cũng đúng với kiến trúc ARM và thư viện Qt trên image: build file test bằng cùng toolchain như ứng dụng ([Bài 14](../14-cross-compile-setup/README.md)), chép lên board và chạy trực tiếp. Test có widget thì thêm `-platform offscreen` để không vẽ đè lên màn hình đang hiển thị giao diện.
+Test logic thuần nên chạy trên máy tính là chính. Chạy thêm trên board khi muốn chắc code cũng đúng với kiến trúc ARM và thư viện Qt trên image: build file test bằng cùng toolchain như ứng dụng ([Bài 17](../17-cross-compile-setup/README.md)), chép lên board và chạy trực tiếp. Test có widget thì thêm `-platform offscreen` để không vẽ đè lên màn hình đang hiển thị giao diện.
 
 ## Lỗi thường gặp
 
