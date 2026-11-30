@@ -433,276 +433,412 @@ Kết quả trên LCD 240x320. Màn hình hẹp nên pin co lại theo chiều n
 
 ## Vẽ nâng cao
 
-`Battery` chỉ cần hình chữ nhật và chữ. Gauge, đèn trạng thái hay thanh tiêu đề có icon cần thêm vài công cụ nữa của `QPainter`: ghép hình phức tạp, giới hạn vùng vẽ, xoay hệ toạ độ, đổi màu icon, vẽ trước vào bộ nhớ đệm và đo chữ. Phần này đi qua từng công cụ bằng các đoạn code ngắn; mỗi ảnh được vẽ bằng đúng đoạn code đi kèm.
+`Battery` chỉ cần vài hình chữ nhật và một dòng chữ. Những widget HMI phức tạp hơn đòi hỏi thêm vài việc mà các hàm `drawRect()`, `drawEllipse()` không làm được. Lấy đồng hồ đo (gauge) ở ví dụ cuối bài làm mục tiêu, ta cần:
 
-### QPainterPath: ghép hình
+| Việc cần làm | Kỹ thuật | Trong ví dụ Gauge |
+| --- | --- | --- |
+| Vẽ hình không có sẵn: vành khuyên, hộp thoại có đuôi, tab bo hai góc | `QPainterPath` | Vành chứa cung giá trị |
+| Chỉ cho phép vẽ trong một vùng, phần ra ngoài bị bỏ | Clip | Tô cung giá trị đúng trong vành |
+| Đổi pen, clip, toạ độ tạm thời rồi trả lại như cũ | `save()` / `restore()` | Mọi bước vẽ vạch, số, kim |
+| Vẽ 51 vạch chia quanh tâm mà không tính sin, cos | Biến đổi hệ toạ độ | Vạch chia, số, kim |
+| Vẽ trước ảnh vào bộ nhớ, dùng lại nhiều lần | Vẽ lên `QPixmap` | Lớp nền, icon |
+| Một icon đổi được nhiều màu | Composition mode | Icon nhiệt kế màu chữ hoặc đỏ |
+| Đặt chữ đúng chỗ, rút gọn chữ dài, chữ nhiều dòng | `QFontMetrics`, elide, `QTextLayout` | Tên thiết bị trên tiêu đề |
 
-Các hàm `drawRect`, `drawEllipse` chỉ vẽ được hình có sẵn. `QPainterPath` là một bản vẽ gồm nhiều đường và hình, tạo một lần rồi vẽ, cắt hoặc ghép với path khác:
+### QPainterPath: ghép nhiều hình thành một
+
+**Vấn đề.** Muốn vẽ một hộp thoại có đuôi nhọn, cách đầu tiên nghĩ tới là vẽ một hình chữ nhật bo góc rồi vẽ thêm một tam giác. Kết quả bị lộ đường viền ở chỗ hai hình chồng lên nhau vì mỗi lệnh vẽ có viền riêng của nó:
+
+![Vẽ riêng hai hình so với ghép thành một hình](img/path-seam.png)
+
+**Ý tưởng.** `QPainterPath` là một bản phác: ta thêm hình, kẻ đường vào nó, chưa có gì được vẽ ra. Khi đã có bản phác hoàn chỉnh, một lệnh `drawPath()` vẽ tất cả thành một hình với một đường viền. Cùng bản phác đó còn dùng được làm khuôn cắt (mục Clip) hoặc để kiểm tra một điểm chạm có nằm trong hình không.
+
+Ba cách đưa nội dung vào một path:
+
+**Cách 1: thêm hình có sẵn.**
+
+Các hàm `addRect()`, `addRoundedRect()`, `addEllipse()`, `addPolygon()`, `addText()` thêm nguyên một hình vào path.
 
 ```cpp
-// Hộp thoại: hộp bo góc ghép với đuôi tam giác
 QPainterPath box;
-box.addRoundedRect(QRectF(135, 15, 90, 60), 10, 10);
-
-QPainterPath tail;
-tail.moveTo(160, 74);
-tail.lineTo(150, 98);
-tail.lineTo(185, 74);
-tail.closeSubpath();
-
-painter.drawPath(box.united(tail));   // một hình liền, một đường viền
-
-// Vành khuyên: hình tròn lớn trừ hình tròn nhỏ
-QPainterPath outer, inner;
-outer.addEllipse(QRectF(20, 170, 80, 80));
-inner.addEllipse(QRectF(40, 190, 40, 40));
-painter.drawPath(outer.subtracted(inner));
+box.addRoundedRect(QRectF(25, 20, 100, 60), 10, 10);   // hình chữ nhật bo góc 10 px
 ```
 
-![Bốn cách tạo hình bằng QPainterPath](img/painterpath.png)
+**Cách 2: ghép hai path bằng phép toán.**
 
-| Hàm | Tác dụng |
-| --- | --- |
-| `addRect`, `addRoundedRect`, `addEllipse`, `addPolygon`, `addText` | Thêm một hình hoàn chỉnh vào path |
-| `moveTo`, `lineTo`, `arcTo`, `quadTo`, `cubicTo`, `closeSubpath` | Tự vẽ đường: nhấc bút, kẻ thẳng, cung, cong |
-| `united`, `subtracted`, `intersected` | Phép hợp, trừ, giao giữa hai path, trả về path mới |
-| `setFillRule(Qt::OddEvenFill / Qt::WindingFill)` | Quy tắc tô khi các hình trong path chồng lên nhau |
-| `contains(point)` | Điểm có nằm trong hình không, dùng để kiểm tra chạm |
+Giống như tập hợp trong toán: hợp, trừ, giao. Mỗi hàm trả về một path mới, path gốc không đổi.
 
-Ô trên trái của ảnh là hai hình trong cùng một path, không ghép bằng phép toán nào. Với fill rule mặc định `OddEvenFill`, vùng bị phủ chẵn lần thì không tô nên hình tròn bên trong thành lỗ thủng. Cách này rẻ hơn `subtracted()` nhưng chỉ đúng khi hình nhỏ nằm trọn trong hình lớn.
-
-Trong `arcTo(rect, startAngle, sweepLength)`, góc tính bằng độ (không phải 1/16 độ như `drawArc`), cùng quy ước 0° ở hướng 3 giờ và dương là ngược chiều kim đồng hồ.
-
-:::tip Tạo path một lần
-Phép `united()` và `subtracted()` tốn CPU vì phải tính giao điểm của các đường cong. Path chỉ phụ thuộc kích thước widget thì tạo trong `resizeEvent()` và lưu làm biến thành viên, không tạo lại trong mỗi `paintEvent()`.
-:::
-
-### setClipPath: giới hạn vùng vẽ
-
-Clip là một khuôn: sau khi đặt, mọi lệnh vẽ chỉ có tác dụng bên trong khuôn, phần ra ngoài bị bỏ. Có hai trường hợp dùng nhiều trên HMI:
-- Ảnh hoặc nội dung chữ nhật cần bo góc theo khung.
-- Vòng tiến trình: dùng vành khuyên làm khuôn rồi vẽ một hình quạt, chỉ phần hình quạt nằm trong vành khuyên hiện ra.
+![Phép hợp, trừ, giao giữa hai path](img/path-ops.png)
 
 ```cpp
-// Ảnh bo góc
+QPainterPath tail;                                     // đuôi tam giác
+tail.addPolygon(QPolygonF() << QPointF(50, 78) << QPointF(40, 108) << QPointF(80, 78));
+tail.closeSubpath();
+
+painter.drawPath(box.united(tail));                    // hộp thoại: một hình, một viền
+
+// Vành khuyên: hình tròn lớn trừ đi hình tròn nhỏ ở giữa
+QPainterPath outer, inner;
+outer.addEllipse(QRectF(25, 15, 100, 100));
+inner.addEllipse(QRectF(41, 31, 68, 68));
+QPainterPath ring = outer.subtracted(inner);
+```
+
+**Cách 3: tự đi nét.**
+
+Hình không ghép được từ các hình có sẵn thì mô tả từng đoạn, giống như cầm bút vẽ trên giấy: đặt bút ở một điểm (`moveTo`), kẻ đoạn thẳng tới điểm tiếp theo (`lineTo`), vẽ một cung (`arcTo`) và cuối cùng nối về điểm đầu (`closeSubpath`). Ví dụ một tab chỉ bo hai góc trên:
+
+![Đi nét từng bước để tạo tab bo hai góc trên](img/path-steps.png)
+
+```cpp
+const QRectF t(30, 40, 150, 100);   // khung của tab
+const qreal r = 20;                 // bán kính bo góc
+
+QPainterPath tab;
+tab.moveTo(t.bottomLeft());                                              // 1
+tab.lineTo(t.left(), t.top() + r);                                       // 2
+tab.arcTo(QRectF(t.left(), t.top(), 2 * r, 2 * r), 180, -90);            // 3: góc trên trái
+tab.lineTo(t.right() - r, t.top());                                      // 4
+tab.arcTo(QRectF(t.right() - 2 * r, t.top(), 2 * r, 2 * r), 90, -90);    // 5: góc trên phải
+tab.lineTo(t.bottomRight());                                             // 6
+tab.closeSubpath();                                                      // về điểm 1
+```
+
+`arcTo(rect, startAngle, sweepLength)` vẽ một cung của hình elip nội tiếp trong `rect` (ô vuông nét chấm trong ảnh). Góc tính bằng **độ**, 0° ở hướng 3 giờ, góc dương đi ngược chiều kim đồng hồ. Ở bước 3, cung bắt đầu ở 180° (hướng 9 giờ) và quét -90°, tức đi theo chiều kim đồng hồ lên tới hướng 12 giờ.
+
+**Fill rule.** Khi một path chứa nhiều hình chồng lên nhau mà không ghép bằng phép toán, fill rule quyết định vùng nào được tô:
+
+![OddEvenFill và WindingFill với hai hình tròn lồng nhau](img/fill-rule.png)
+
+```cpp
+QPainterPath path;
+path.addEllipse(QRectF(25, 15, 100, 100));
+path.addEllipse(QRectF(50, 40, 50, 50));   // hình tròn nhỏ nằm trong hình tròn lớn
+path.setFillRule(Qt::OddEvenFill);         // mặc định
+```
+
+- `Qt::OddEvenFill` (mặc định): một điểm bị phủ số lẻ lần thì được tô, số chẵn lần thì không. Vùng giữa bị hai hình tròn phủ nên thành lỗ.
+- `Qt::WindingFill`: tính theo chiều đi của đường viền. Hai hình tròn cùng chiều thì vùng giữa vẫn được tô.
+
+Hai hình lồng nhau với `OddEvenFill` cho ra vành khuyên mà không tốn phép `subtracted()` nhưng chỉ đúng khi hình nhỏ nằm trọn trong hình lớn. Khi không chắc, dùng phép toán ở cách 2.
+
+| Hàm | Dùng để |
+| --- | --- |
+| `drawPath(path)`, `fillPath(path, brush)`, `strokePath(path, pen)` | Vẽ cả viền và nền, chỉ nền, chỉ viền |
+| `contains(point)` | Kiểm tra điểm chạm có nằm trong hình không như `hitButton()` ở [Bài 15](../15-hmi-architecture/README.md) |
+| `boundingRect()` | Hình chữ nhật nhỏ nhất bao quanh path |
+
+:::tip Tạo path một lần
+Phép `united()`, `subtracted()` phải tính giao điểm giữa các đường cong nên tốn CPU. Path chỉ phụ thuộc kích thước widget thì tạo khi kích thước đổi (trong `resizeEvent()`, hoặc lúc dựng lại lớp nền) và lưu làm biến thành viên; `paintEvent()` chỉ dùng lại.
+:::
+
+Trong ví dụ Gauge, vành chứa cung giá trị là `outer.subtracted(inner)`, tạo một lần khi dựng lớp nền.
+
+### Clip: giới hạn vùng vẽ
+
+**Vấn đề.** Vòng tiến trình 72% gồm một vành xám và một đoạn vành màu xanh. Không có hàm nào vẽ một đoạn của vành khuyên. Cũng vậy với một ảnh chữ nhật cần hiện bo góc theo khung.
+
+**Ý tưởng.** Clip là một cái khuôn đặt lên painter: sau khi đặt khuôn, mọi lệnh vẽ vẫn chạy bình thường nhưng chỉ phần nằm trong khuôn được ghi lên màn hình. Để vẽ đoạn vành 72%, ta lấy vành khuyên làm khuôn rồi vẽ một hình quạt 72% to hơn vành: phần quạt thừa ra ngoài bị khuôn cắt đi, chỉ còn lại đúng đoạn vành.
+
+![Ba bước dùng clip để vẽ vòng tiến trình](img/clip-steps.png)
+
+```cpp
+painter.save();
+painter.setClipPath(ring);                                // 1. đặt khuôn là vành khuyên
+painter.fillRect(outerRect, QColor(220, 220, 220));       // 2. tô xám cả ô: chỉ vành được tô
+painter.setPen(Qt::NoPen);
+painter.setBrush(QColor(46, 157, 79));
+painter.drawPie(outerRect.adjusted(-2, -2, 2, 2),         // 3. hình quạt 72%, to hơn vành 2 px
+                90 * 16, -72 * 360 * 16 / 100);
+painter.restore();                                        // 4. bỏ khuôn
+```
+
+- `drawPie()` dùng cùng quy ước góc với `drawArc()` ở mục QPainter cơ bản: đơn vị 1/16 độ, 0° ở hướng 3 giờ, dương là ngược chiều kim đồng hồ. Bắt đầu từ `90 * 16` (hướng 12 giờ), quét số âm để đi theo chiều kim đồng hồ.
+- Hình quạt được nới ra 2 px mỗi phía để mép ngoài của nó nằm hẳn ngoài khuôn; mép hiện ra là mép của khuôn, tròn đều.
+
+Bo góc một ảnh cũng theo cùng cách: khuôn là một hình chữ nhật bo góc rồi vẽ ảnh vào.
+
+![Cắt ảnh bo góc và vòng tiến trình bằng clip](img/clip.png)
+
+```cpp
 painter.save();
 QPainterPath rounded;
 rounded.addRoundedRect(target, 16, 16);
 painter.setClipPath(rounded);
 painter.drawImage(target.topLeft(), photo);
-painter.restore();                          // bỏ clip cho các lệnh vẽ sau
-
-// Vòng tiến trình 72%: ring là vành khuyên tạo bằng subtracted()
-painter.save();
-painter.setClipPath(ring);
-painter.fillRect(outerRect, QColor(220, 220, 220));
-painter.setPen(Qt::NoPen);
-painter.setBrush(QColor(46, 157, 79));
-painter.drawPie(outerRect.adjusted(-2, -2, 2, 2), 90 * 16, -value * 360 * 16 / 100);
 painter.restore();
 ```
 
-![Cắt ảnh bo góc và vòng tiến trình bằng clip](img/clip.png)
-
-`drawPie` bắt đầu từ 90° (hướng 12 giờ) và quét âm để đi theo chiều kim đồng hồ. Hình quạt được nới ra 2 px để mép của nó nằm ngoài vành khuyên, mép hiện ra là mép của khuôn, mịn và đều.
-
-Clip là trạng thái của painter giống pen và brush. Quên bỏ clip thì mọi thứ vẽ sau, kể cả chữ phần trăm, bị cắt theo vành khuyên. Vì vậy clip luôn đi kèm `save()`/`restore()`.
-
-:::warning Clip theo path tốn CPU
-`setClipRect()` với hình chữ nhật gần như miễn phí. `setClipPath()` với đường cong thì mỗi điểm ảnh vẽ ra đều phải kiểm tra có nằm trong path không. Trên BBB, clip path lên một vùng lớn vẽ lại 10 lần mỗi giây là có thể thấy CPU tăng. Nếu nội dung bên trong không đổi, kết hợp với bộ đệm pixmap ở mục dưới.
+:::warning Clip theo đường cong tốn CPU
+`setClipRect()` với hình chữ nhật gần như không tốn gì. `setClipPath()` với đường cong buộc painter kiểm tra từng điểm ảnh có nằm trong khuôn không. Trên BBB, một khuôn tròn phủ vùng lớn mà vẽ lại nhiều lần mỗi giây là thấy rõ CPU tăng. Phần nào nằm trong khuôn mà ít thay đổi thì vẽ sẵn vào `QPixmap` (mục Vẽ lên QPixmap).
 :::
 
-### save/restore và biến đổi toạ độ
+Trong ví dụ Gauge, hàm `fillArc()` dùng đúng cách này (khuôn vành khuyên, rồi một hình quạt nới rộng) cho rãnh xám, vùng cảnh báo và cung giá trị.
 
-Vẽ 51 vạch chia trên mặt gauge bằng `sin`/`cos` thì mỗi vạch cần tính hai điểm đầu cuối. Cách gọn hơn là di chuyển chính hệ toạ độ: `translate()` đưa gốc (0,0) về tâm gauge, `rotate()` xoay trục x tới hướng của vạch, rồi vạch nào cũng chỉ là một đoạn thẳng nằm trên trục x.
+### save() và restore(): trạng thái của painter
+
+**Vấn đề.** Khuôn ở mục trên vẫn còn hiệu lực sau khi vẽ xong vòng tiến trình. Nếu không bỏ khuôn, chữ "72%" vẽ tiếp theo cũng bị cắt theo vành khuyên và gần như biến mất:
+
+![Quên restore(): chữ vẽ sau bị cắt theo khuôn](img/state-leak.png)
+
+**Ý tưởng.** `QPainter` giữ một bộ trạng thái áp dụng cho mọi lệnh vẽ: pen, brush, font, clip, phép biến đổi toạ độ, render hint (khử răng cưa), composition mode, độ trong suốt. Mọi lệnh `set...()` thay đổi trạng thái đó cho tới khi bị đổi lại. `save()` cất toàn bộ trạng thái hiện tại vào một ngăn xếp, `restore()` lấy trạng thái trên cùng ra và áp lại.
 
 ```cpp
-painter.translate(width() / 2.0, height() / 2.0);   // gốc toạ độ về tâm
+painter.setPen(Qt::black);
+
+painter.save();                   // cất: pen đen, chưa có clip, chưa xoay
+painter.setClipPath(ring);
+painter.setPen(Qt::NoPen);
+painter.rotate(30);
+// ... vẽ trong khuôn, với pen và hệ toạ độ tạm thời
+painter.restore();                // trả lại: pen đen, không clip, không xoay
+
+painter.drawText(rect, Qt::AlignCenter, "72%");   // vẽ với trạng thái ban đầu
+```
+
+- `save()` và `restore()` luôn đi theo cặp. Có thể lồng nhiều cặp: mỗi `restore()` trả về đúng trạng thái của `save()` tương ứng.
+- Viết thành khối rõ ràng: `save()`, các lệnh đổi trạng thái, các lệnh vẽ, `restore()`. Mỗi khối không làm ảnh hưởng tới phần vẽ sau nó.
+- Với pen và brush, đặt lại trực tiếp trước mỗi hình (như `Battery`) là đủ. `save()` / `restore()` cần thiết nhất cho clip và phép biến đổi toạ độ, vì hai thứ này rất khó "đặt lại bằng tay".
+
+### Biến đổi hệ toạ độ: translate, rotate, scale
+
+**Vấn đề.** Mặt đồng hồ có 51 vạch chia xếp quanh tâm theo một cung 270°. Tính bằng lượng giác, mỗi vạch cần hai điểm đầu cuối:
+
+```cpp
+for (int i = 0; i <= 50; ++i) {
+    const qreal a = qDegreesToRadians(135 + 270.0 * i / 50);
+    const QPointF p1(cx + (radius - 14) * std::cos(a), cy + (radius - 14) * std::sin(a));
+    const QPointF p2(cx + (radius - 3) * std::cos(a), cy + (radius - 3) * std::sin(a));
+    painter.drawLine(p1, p2);
+}
+```
+
+Code chạy đúng nhưng khó đọc, và mọi thứ vẽ quanh tâm (số, kim, vùng cảnh báo) đều phải lặp lại kiểu tính này.
+
+**Ý tưởng.** Thay vì tính toạ độ cho bút, ta di chuyển và xoay tờ giấy. Hệ toạ độ của painter có thể dời gốc và xoay trục; sau đó mọi lệnh vẽ dùng hệ toạ độ mới:
+
+![Từng bước biến đổi hệ toạ độ](img/transform-steps.png)
+
+1. Ban đầu, gốc (0,0) ở góc trên trái widget, trục x sang phải, trục y xuống dưới.
+2. `translate(w/2, h/2)` dời gốc về tâm widget.
+3. `rotate(30)` xoay hai trục 30° quanh gốc mới. Vì trục y hướng xuống, góc dương xoay **theo** chiều kim đồng hồ.
+4. Giờ `drawLine(40, 0, 55, 0)` là một đoạn nằm trên trục x đã xoay: đúng một vạch chia ở góc 30°.
+
+Với cách này, vạch nào cũng là cùng một lệnh `drawLine()` trên trục x; chỉ có góc xoay thay đổi:
+
+```cpp
+painter.translate(width() / 2.0, height() / 2.0);   // gốc về tâm, đặt một lần
 
 for (int i = 0; i <= 50; ++i) {
     const bool major = (i % 5 == 0);
-    painter.save();                                  // nhớ trạng thái hiện tại
-    painter.rotate(135 + 270.0 * i / 50);            // xoay trục x tới vị trí vạch
+    painter.save();                                  // nhớ hệ toạ độ chưa xoay
+    painter.rotate(135 + 270.0 * i / 50);            // xoay trục x tới vị trí vạch thứ i
     painter.setPen(QPen(Qt::black, major ? 3 : 1));
     painter.drawLine(QPointF(radius - (major ? 14 : 8), 0), QPointF(radius - 3, 0));
-    painter.restore();                               // trả lại hệ toạ độ chưa xoay
+    painter.restore();                               // bỏ phép xoay của vạch này
 }
+```
 
-// Kim: một tam giác nằm dọc trục x, xoay theo giá trị
+Kim đồng hồ cũng vậy: vẽ một tam giác nằm dọc trục x, rồi xoay theo giá trị.
+
+```cpp
 painter.save();
 painter.rotate(135 + 270.0 * value / 100);
+const QPointF needle[] = {{-10, -4}, {radius - 20, 0}, {-10, 4}};
 painter.drawPolygon(needle, 3);
 painter.restore();
 ```
 
-![Gauge vẽ bằng translate và rotate](img/transform.png)
+![Mặt đồng hồ vẽ bằng translate và rotate](img/transform.png)
 
-- Góc của `rotate()` tính bằng độ, dương là cùng chiều kim đồng hồ vì trục y hướng xuống. Ngược với `drawArc`.
-- Gauge này đi từ 135° (vị trí 7 giờ 30) quét 270° tới vị trí 4 giờ 30.
-- Các phép biến đổi cộng dồn: hai lần `rotate(10)` là xoay 20°. Không có `save()`/`restore()` thì vạch thứ hai xoay tiếp từ vạch thứ nhất.
-- Để số trên mặt gauge đứng thẳng: xoay tới vị trí, `translate()` vào trong, rồi xoay ngược lại đúng góc đó trước khi `drawText()`.
+**Các phép biến đổi cộng dồn.** Mỗi phép mới áp dụng trên hệ toạ độ đã biến đổi. Hai lần `rotate(10)` là xoay 20°; vì vậy mỗi vạch phải nằm trong một cặp `save()` / `restore()`, nếu không vạch sau xoay tiếp từ vạch trước. Thứ tự cũng quan trọng: `translate()` rồi `rotate()` là xoay quanh điểm vừa dời tới; `rotate()` rồi `translate()` là dời theo hướng của trục đã xoay.
+
+Dùng chính tính chất đó để viết số trên mặt đồng hồ mà chữ vẫn đứng thẳng:
+
+```cpp
+painter.save();
+painter.rotate(angle);                 // 1. xoay trục x tới vị trí con số
+painter.translate(labelRadius, 0);     // 2. đi dọc trục x đã xoay, vào tới chỗ đặt số
+painter.rotate(-angle);                // 3. xoay ngược lại: trục trở về hướng cũ, gốc giữ nguyên chỗ mới
+painter.drawText(QRectF(-14, -8, 28, 16), Qt::AlignCenter, QString::number(value));
+painter.restore();
+```
+
+**Ba quy ước góc khác nhau** trong cùng `QPainter`, rất dễ nhầm:
+
+| Hàm | Đơn vị | Chiều dương |
+| --- | --- | --- |
+| `rotate(a)` | Độ | Cùng chiều kim đồng hồ |
+| `drawArc()`, `drawPie()`, `drawChord()` | 1/16 độ | Ngược chiều kim đồng hồ |
+| `QPainterPath::arcTo()` | Độ | Ngược chiều kim đồng hồ |
+
+Cả ba đều lấy 0° ở hướng 3 giờ.
 
 | Hàm | Tác dụng |
 | --- | --- |
-| `save()` / `restore()` | Cất và lấy lại toàn bộ trạng thái: pen, brush, font, clip, transform. Luôn đi theo cặp |
 | `translate(dx, dy)` | Dời gốc toạ độ |
-| `rotate(độ)` | Xoay quanh gốc hiện tại |
-| `scale(sx, sy)` | Phóng to, thu nhỏ; ví dụ vẽ theo lưới 100×100 rồi `scale(width()/100.0, height()/100.0)` |
-| `resetTransform()` | Bỏ mọi biến đổi |
+| `rotate(a)` | Xoay quanh gốc hiện tại |
+| `scale(sx, sy)` | Phóng to, thu nhỏ. Ví dụ vẽ theo một lưới cố định 100×100 rồi `scale(width() / 100.0, height() / 100.0)` để vừa mọi kích thước |
+| `resetTransform()` | Bỏ mọi phép biến đổi |
 
-### CompositionMode_SourceIn: tô màu icon
+Trong ví dụ Gauge, `rebuildBackground()` dời gốc về tâm một lần, rồi xoay cho từng vạch chia và từng con số; `paintEvent()` xoay cho kim.
 
-HMI cần cùng một icon ở nhiều màu: xám khi bị vô hiệu hoá, xanh khi bình thường, đỏ khi cảnh báo, trắng trên thanh tiêu đề tối. Lưu mỗi màu một file PNG thì tốn bộ nhớ và mỗi lần đổi màu chủ đạo phải vẽ lại cả bộ. Cách gọn hơn: chỉ lưu một icon đơn sắc nền trong suốt, rồi tô màu lúc chạy.
+### Vẽ lên QPixmap
 
-Composition mode quyết định điểm ảnh mới vẽ (source) kết hợp với điểm ảnh đã có (destination) ra sao. Mặc định là `SourceOver`: vẽ đè lên. `SourceIn` giữ độ trong suốt của destination và lấy màu của source, nghĩa là chỉ tô vào những chỗ đã có icon:
+**Vấn đề.** Có những thứ vẽ ra rất tốn công nhưng ít khi thay đổi: mặt đồng hồ với 51 vạch và 6 con số chỉ đổi khi đổi kích thước; một icon tô màu chỉ đổi khi đổi màu. Vẽ lại chúng trong mọi `paintEvent()` là tính đi tính lại cùng một kết quả.
+
+**Ý tưởng.** `QPainter` không chỉ vẽ lên widget. Nó vẽ được lên mọi `QPaintDevice`, trong đó có `QPixmap` (ảnh trong bộ nhớ, tối ưu để hiện ra màn hình) và `QImage` (ảnh trong bộ nhớ, truy cập được từng điểm ảnh). Ta vẽ một lần lên pixmap, giữ lại, rồi mỗi lần `paintEvent()` chỉ chép pixmap lên widget.
 
 ```cpp
-QPixmap tinted(const QPixmap &source, const QColor &color)
+QPixmap background(size());
+background.fill(Qt::transparent);        // nền trong suốt: chỗ không vẽ thì lộ widget phía sau
+
+QPainter p(&background);                 // vẽ lên pixmap, không phải lên widget
+p.setRenderHint(QPainter::Antialiasing);
+drawFace(p);                             // mặt, vạch chia, số
+p.end();                                 // kết thúc vẽ trước khi dùng pixmap
+
+// Trong paintEvent():
+QPainter painter(this);
+painter.drawPixmap(0, 0, background);    // chép khối, rất nhanh
+```
+
+- Painter vẽ lên pixmap được tạo ở bất kỳ đâu, không bắt buộc trong `paintEvent()`. Chỉ painter vẽ lên **widget** mới bị giới hạn trong `paintEvent()`.
+- `fill(Qt::transparent)` trước khi vẽ: `QPixmap` mới tạo chứa dữ liệu rác.
+- Pixmap tốn RAM: 4 byte mỗi điểm ảnh, một pixmap 200×200 khoảng 160 KB.
+
+Cách tổ chức một widget có phần tĩnh vẽ sẵn và phần động vẽ mỗi lần (khi nào tạo pixmap, khi nào bỏ đi) được trình bày ở mục [Tối ưu việc vẽ lại](#toi-uu-viec-ve-lai). Ví dụ Gauge áp dụng đúng cách đó: lớp nền là một pixmap, kim và cung giá trị vẽ lên trên mỗi lần.
+
+![Lớp nền vẽ sẵn trên QPixmap và lớp kim vẽ mỗi lần](img/pixmap-cache.png)
+
+### Composition mode: tô màu cho icon
+
+**Vấn đề.** HMI dùng cùng một icon ở nhiều màu: xám khi bị vô hiệu hoá, xanh khi bình thường, đỏ khi cảnh báo, trắng trên thanh tiêu đề tối. Lưu mỗi màu một file PNG thì tốn bộ nhớ, và mỗi lần đổi màu chủ đạo phải làm lại cả bộ icon.
+
+**Ý tưởng.** Chỉ lưu một icon màu đen trên nền trong suốt; màu thật được tô lúc chạy. Việc này dựa vào composition mode: quy tắc kết hợp điểm ảnh sắp vẽ (gọi là *source*) với điểm ảnh đã có trên giấy (gọi là *destination*).
+
+- Mặc định là `SourceOver`: source phủ lên destination, như vẽ chồng bình thường. Tô một hình vuông đỏ lên icon thì được một hình vuông đỏ.
+- `SourceIn`: lấy màu của source, nhưng chỉ ở những chỗ destination có điểm ảnh, và giữ độ trong suốt của destination. Tô hình vuông đỏ lên icon thì được icon màu đỏ.
+
+![Destination, source, và kết quả với SourceOver, SourceIn](img/composition-steps.png)
+
+```cpp
+// Trả về bản sao của icon với mọi điểm ảnh đổi thành color, giữ nguyên độ trong suốt
+QPixmap tinted(const QPixmap &icon, const QColor &color)
 {
-    QPixmap result(source.size());
+    QPixmap result(icon.size());
     result.fill(Qt::transparent);
+
     QPainter painter(&result);
-    painter.drawPixmap(0, 0, source);                                 // 1. vẽ icon gốc
-    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);   // 2. chỉ tô vào chỗ có icon
-    painter.fillRect(result.rect(), color);                           // 3. phủ màu
+    painter.drawPixmap(0, 0, icon);                                   // 1. destination: icon gốc
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);   // 2. từ giờ chỉ tô chỗ có icon
+    painter.fillRect(result.rect(), color);                           // 3. source: phủ màu cả ô
     return result;
 }
 ```
 
+Hàm vẽ lên một `QPixmap` mới (mục trên) nên không làm hỏng icon gốc, và gọi được ở bất kỳ đâu. Mép icon được khử răng cưa có điểm ảnh bán trong suốt; `SourceIn` giữ nguyên độ trong suốt đó nên icon tô màu vẫn mịn:
+
 ![Một icon tô thành nhiều màu bằng SourceIn](img/sourcein.png)
 
-Mép icon được khử răng cưa vẫn giữ nguyên độ mờ dần, nên icon tô màu vẫn mịn. Kết quả nên được tạo một lần cho mỗi màu và lưu lại (ví dụ trong `QHash<QRgb, QPixmap>`), không gọi `tinted()` trong mỗi `paintEvent()`.
+| Composition mode | Kết quả |
+| --- | --- |
+| `SourceOver` (mặc định) | Vẽ chồng bình thường |
+| `SourceIn` | Màu của source, chỉ ở chỗ destination có điểm ảnh: tô màu icon |
+| `DestinationIn` | Giữ destination, chỉ ở chỗ source có điểm ảnh: dùng một hình làm mặt nạ cắt ảnh |
+| `Clear` | Xoá về trong suốt |
 
-:::note QPainter vẽ lên QPixmap
-`QPainter painter(&result)` cho thấy painter không chỉ vẽ lên widget. Mọi `QPaintDevice` đều vẽ được: `QWidget`, `QPixmap`, `QImage`, `QPrinter`. Khi vẽ lên pixmap, ta được phép tạo painter ở bất kỳ đâu, không bắt buộc trong `paintEvent()`.
-:::
+Tạo các bản tô màu một lần cho mỗi màu và giữ lại; đừng gọi `tinted()` trong `paintEvent()`. Trong ví dụ Gauge, `setIcon()` tạo sẵn hai bản màu chữ và màu đỏ, `paintEvent()` chỉ chọn bản phù hợp với trạng thái.
 
-### Vẽ off-screen và bộ đệm pixmap
+### Chữ trong widget tự vẽ
 
-Nhìn lại gauge: mặt, 51 vạch chia và 11 con số chỉ phụ thuộc kích thước, nhưng kim thì đổi mỗi lần có giá trị mới. Vẽ lại toàn bộ 10 lần mỗi giây nghĩa là tính lại 51 đường khử răng cưa và 11 chuỗi chữ mà không có gì thay đổi.
+`Battery` căn chữ giữa một hình chữ nhật bằng `drawText(rect, Qt::AlignCenter, text)`, và cách đó đủ cho đa số trường hợp. Ba tình huống dưới đây cần biết thêm về cách Qt đo và đặt chữ.
 
-Ý tưởng: tách thành hai lớp. Lớp nền vẽ một lần lên một `QPixmap` (vẽ off-screen), lưu lại làm biến thành viên. Mỗi lần `paintEvent()`, chép pixmap lên widget rồi chỉ vẽ kim:
+#### Đặt chữ ở một điểm: baseline
 
-![Lớp nền cache trong QPixmap và lớp kim vẽ mỗi lần](img/pixmap-cache.png)
+**Vấn đề.** `drawText(QPointF(x, y), text)` không đặt góc trên trái của chữ tại (x, y). Viết `drawText(QPointF(10, 30), ...)` với ý định chữ bắt đầu từ y = 30 thì chữ lại nằm **phía trên** đường y = 30:
 
-```cpp
-class Gauge : public QWidget
-{
-    // ...
-protected:
-    void resizeEvent(QResizeEvent *) override
-    {
-        m_background = QPixmap();   // kích thước đổi: bỏ cache cũ
-    }
+![drawText(QPointF) đặt chữ theo baseline](img/text-baseline.png)
 
-    void paintEvent(QPaintEvent *) override
-    {
-        if (m_background.isNull()) {
-            m_background = QPixmap(size());
-            m_background.fill(Qt::transparent);
-            QPainter p(&m_background);
-            p.setRenderHint(QPainter::Antialiasing);
-            p.translate(width() / 2.0, height() / 2.0);
-            drawBackground(p, radius());   // mặt, vạch chia, số
-        }
+**Ý tưởng.** Chữ được đặt theo **baseline**: đường kẻ mà chân các chữ cái như "a", "T" nằm lên, phần đuôi của "g", "p" thò xuống dưới. Toạ độ y truyền vào là vị trí của baseline. `QFontMetrics` cho biết các khoảng cách quanh baseline:
 
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.drawPixmap(0, 0, m_background);   // chép khối, rất nhanh
-        painter.translate(width() / 2.0, height() / 2.0);
-        drawNeedle(painter, radius(), m_value);
-    }
-
-private:
-    QPixmap m_background;
-    int m_value = 0;
-};
-```
-
-- Cache được tạo lazy: chỉ vẽ khi cần dùng và chưa có. `resizeEvent()` chỉ xoá cache, không vẽ, vì trong lúc layout đang tính, widget có thể đổi kích thước nhiều lần.
-- Những thứ làm lớp nền thay đổi (kích thước, màu theme, ngưỡng cảnh báo vẽ trên mặt) đều phải xoá cache rồi gọi `update()`.
-- Pixmap tốn RAM: 4 byte mỗi điểm ảnh. Một gauge 200×200 tốn khoảng 160 KB. BBB có 512 MB nên vài chục cache như vậy không đáng kể, nhưng đừng cache cả màn hình cho mỗi trang.
-
-`drawPixmap()` với pixmap cùng định dạng màn hình chỉ là chép bộ nhớ, rẻ hơn nhiều so với tính lại đường cong khử răng cưa. Trên BBB không có GPU, mọi phép vẽ đều chạy trên CPU, nên tách phần tĩnh và phần động là cách tối ưu có hiệu quả nhất cho widget tự vẽ.
-
-:::tip QPixmapCache
-Khi nhiều widget dùng chung một ảnh dựng sẵn (ví dụ 20 đèn trạng thái cùng kích thước, cùng màu), Qt có sẵn `QPixmapCache`: một bộ đệm toàn cục theo khoá chuỗi, tự xoá bớt khi vượt giới hạn (mặc định 10 MB, đặt bằng `QPixmapCache::setCacheLimit()` theo KB). `QPixmapCache::find(key, &pixmap)` trả về `false` khi chưa có, lúc đó vẽ rồi `QPixmapCache::insert(key, pixmap)`.
-:::
-
-### Đo chữ: QFontMetrics
-
-`Battery` đặt cỡ chữ theo chiều cao và căn giữa bằng `drawText(rect, Qt::AlignCenter, ...)`. Khi cần biết chữ chiếm bao nhiêu chỗ, ví dụ để chọn cỡ chữ vừa ô hoặc đặt icon ngay sau chữ, ta dùng `QFontMetrics` (số nguyên) hoặc `QFontMetricsF` (số thực):
-
-![Các số đo của QFontMetrics](img/fontmetrics.png)
+![Các số đo của QFontMetrics quanh baseline](img/fontmetrics.png)
 
 | Hàm | Ý nghĩa |
 | --- | --- |
 | `ascent()` | Từ baseline lên đỉnh mà font khai báo |
-| `descent()` | Từ baseline xuống đáy của chữ có phần đuôi như g, p, y |
-| `height()` | `ascent() + descent()`, chiều cao một dòng |
+| `descent()` | Từ baseline xuống đáy các chữ có đuôi (g, p, y) |
+| `height()` | `ascent() + descent()`: chiều cao một dòng chữ |
 | `lineSpacing()` | Khoảng cách giữa hai baseline khi xuống dòng |
-| `horizontalAdvance(text)` | Bề rộng chuỗi, tức khoảng bút dịch sang phải sau khi viết xong (Qt 5.11+, thay cho `width()` cũ) |
-| `boundingRect(text)` | Hình chữ nhật bao các nét thực sự được vẽ |
-| `elidedText(text, mode, width)` | Rút gọn chuỗi bằng dấu "…" cho vừa bề rộng |
+| `horizontalAdvance(text)` | Bề rộng của chuỗi: bút dịch sang phải bao nhiêu sau khi viết xong |
+
+Muốn chữ bắt đầu ngay dưới đường y, cộng thêm `ascent()`; muốn đặt một icon ngay sau chữ, dùng `horizontalAdvance()`:
 
 ```cpp
 const QFontMetrics fm(painter.font());
-const int textW = fm.horizontalAdvance(label);
-painter.drawText(QPointF(x, y + fm.ascent()), label);          // drawText(QPointF) đặt theo baseline
-painter.drawPixmap(x + textW + 4, y, icon);                    // icon ngay sau chữ
+painter.drawText(QPointF(x, y + fm.ascent()), label);          // đỉnh chữ ở y
+painter.drawPixmap(x + fm.horizontalAdvance(label) + 4, y, icon);   // icon cách chữ 4 px
 ```
 
-Lưu ý `drawText(QPointF, text)` đặt chữ theo **baseline**, không theo góc trên trái. Muốn chữ bắt đầu ở toạ độ `y` thì cộng thêm `ascent()`. Tiếng Việt có dấu chồng như "Ấ" cao hơn hẳn chữ Latin, chạm sát đỉnh `ascent()` như trong ảnh, với một số font còn vượt lên trên. Vì vậy tính chiều cao ô theo `height()` của font và chừa thêm vài pixel, đừng ước lượng theo cỡ chữ.
+Tiếng Việt có dấu chồng như "Ấ" chạm sát đỉnh `ascent()`, với một số font còn vượt lên trên. Khi tính chiều cao ô chứa chữ, dùng `height()` và chừa thêm vài pixel, đừng ước lượng bằng cỡ chữ. `QFontMetrics` cho số nguyên, `QFontMetricsF` cho số thực khi cần đặt chính xác.
 
-### Chuỗi dài: elide
+#### Chuỗi dài hơn chỗ trống: elide
 
-Màn hình 240 px rất hẹp, tên thiết bị và nội dung cảnh báo thường dài hơn chỗ có. `drawText()` trong một rect chỉ cắt cụt chữ ở mép, người đọc không biết là còn chữ phía sau. `elidedText()` rút gọn chuỗi và thêm dấu "…":
+**Vấn đề.** Màn hình 240 px rất hẹp, tên thiết bị và nội dung cảnh báo thường dài hơn chỗ có. `drawText()` trong một hình chữ nhật hẹp chỉ cắt cụt ở mép, người đọc không biết là còn chữ phía sau.
 
-```cpp
-const QFontMetrics fm(painter.font());
-const QString shown = fm.elidedText(name, Qt::ElideRight, textRect.width());
-painter.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, shown);
-```
+**Ý tưởng.** Rút gọn chuỗi cho vừa bề rộng và thay phần bị bỏ bằng dấu "…", để người đọc thấy rõ chữ đã bị rút gọn. `QFontMetrics::elidedText()` làm việc này, với ba lựa chọn giữ lại phần nào:
 
 ![Cắt cụt so với ba kiểu elide](img/elide.png)
 
-| Kiểu | Giữ lại | Dùng cho |
+```cpp
+const QFontMetrics fm(painter.font());
+const QString shown = fm.elidedText(name, Qt::ElideRight, int(textRect.width()));
+painter.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, shown);
+```
+
+| Kiểu | Giữ lại | Dùng khi |
 | --- | --- | --- |
 | `Qt::ElideRight` | Phần đầu | Tên, tiêu đề: phần đầu quan trọng nhất |
-| `Qt::ElideMiddle` | Đầu và cuối | Đường dẫn file, mã thiết bị có số ở cuối |
-| `Qt::ElideLeft` | Phần cuối | Khi phần cuối phân biệt các mục với nhau |
+| `Qt::ElideMiddle` | Đầu và cuối | Đường dẫn file, mã thiết bị có số thứ tự ở cuối |
+| `Qt::ElideLeft` | Phần cuối | Phần cuối là thứ phân biệt các mục với nhau |
 
-`QLabel` không tự elide. Với nhãn hiển thị tên thiết bị trong ô hẹp, hoặc dùng custom widget, hoặc tính `elidedText()` mỗi khi đặt chữ và mỗi khi nhãn đổi kích thước.
+Bề rộng truyền vào là chỗ trống **thật** còn lại cho chữ, sau khi đã trừ icon và khoảng đệm. Vì bề rộng phụ thuộc kích thước widget, tính lại khi widget đổi kích thước. `QLabel` không tự rút gọn chữ; nhãn có thể chứa chuỗi dài thì tính `elidedText()` trước khi `setText()`.
 
-### Nhiều dòng: QTextLayout
+Trong ví dụ Gauge, `drawHeader()` rút gọn tên thiết bị theo chỗ còn lại sau icon.
 
-`drawText(rect, Qt::TextWordWrap, text)` tự xuống dòng, nhưng mọi dòng đều rộng bằng nhau. Khi chữ phải chảy quanh một icon, hoặc cần biết từng dòng nằm ở đâu để vẽ nền, ta tự bố cục bằng `QTextLayout`: tạo từng dòng, đặt độ rộng và vị trí cho mỗi dòng.
+#### Nhiều dòng với bề rộng khác nhau: QTextLayout
+
+**Vấn đề.** `drawText(rect, Qt::TextWordWrap, text)` tự xuống dòng, nhưng mọi dòng đều rộng bằng `rect`. Khi một icon chiếm góc trên trái, các dòng nằm cạnh icon phải hẹp hơn và lùi vào, các dòng bên dưới thì rộng hết khung.
+
+**Ý tưởng.** `QTextLayout` tách việc bố cục chữ thành từng dòng do ta điều khiển: xin một dòng mới, đặt bề rộng cho nó, đặt vị trí cho nó, lặp lại tới khi hết chữ.
+
+![Chữ chảy quanh icon bằng QTextLayout](img/textlayout.png)
 
 ```cpp
 QTextLayout layout(text, font);
 QTextOption option;
-option.setWrapMode(QTextOption::WordWrap);
+option.setWrapMode(QTextOption::WordWrap);          // ngắt dòng ở chỗ hết từ
 layout.setTextOption(option);
 
 layout.beginLayout();
 qreal y = 0;
 while (true) {
-    QTextLine line = layout.createLine();
+    QTextLine line = layout.createLine();           // xin một dòng mới
     if (!line.isValid())
-        break;                                   // hết chữ
-    const bool besideIcon = y < iconSize;
+        break;                                      // hết chữ
+    const bool besideIcon = y < iconSize;           // dòng này còn nằm cạnh icon?
     line.setLineWidth(besideIcon ? box.width() - iconSize - gap : box.width());
     line.setPosition(QPointF(besideIcon ? iconSize + gap : 0, y));
-    y += line.height();
+    y += line.height();                             // dòng sau nằm ngay dưới
 }
 layout.endLayout();
 
-layout.draw(&painter, box.topLeft());
+layout.draw(&painter, box.topLeft());               // vẽ mọi dòng, dời theo góc của khung
 ```
 
-![Chữ chảy quanh icon bằng QTextLayout](img/textlayout.png)
-
-Sau vòng lặp, `y` là tổng chiều cao đoạn chữ, dùng được cho `sizeHint()` hoặc để biết có cần cuộn không. Bố cục chữ là phần tốn CPU nhất khi vẽ chữ, vì phải tìm glyph và vị trí ngắt từ. Nội dung không đổi thì giữ `QTextLayout` làm biến thành viên, chỉ bố cục lại khi chữ hoặc bề rộng thay đổi.
+- `setLineWidth()` quyết định dòng đó chứa được bao nhiêu chữ; `QTextLayout` tự ngắt ở chỗ hết từ.
+- Sau vòng lặp, `y` là tổng chiều cao đoạn chữ: dùng cho `sizeHint()`, hoặc để biết có cần cuộn không.
+- Bố cục chữ (tìm glyph, tìm chỗ ngắt từ) là phần tốn CPU nhất khi vẽ chữ. Chữ không đổi thì giữ `QTextLayout` làm biến thành viên, chỉ bố cục lại khi nội dung hoặc bề rộng thay đổi.
 
 ## Ví dụ: widget Gauge
 
@@ -1084,10 +1220,8 @@ void Gauge::paintEvent(QPaintEvent *)
     font.setBold(true);
     painter.setFont(font);
     painter.setPen(stateColor);
-    const QRectF valueRect(dial.left(), dial.center().y() + radius * 0.5,
-                           dial.width(), radius * 0.3);
-    painter.drawText(valueRect, Qt::AlignCenter,
-                     QString("%1 %2").arg(m_value, 0, 'f', 1).arg(m_unit));
+    const QRectF valueRect(dial.left(), dial.center().y() + radius * 0.5, dial.width(), radius * 0.3);
+    painter.drawText(valueRect, Qt::AlignCenter, QString("%1 %2").arg(m_value, 0, 'f', 1).arg(m_unit));
 }
 
 QPixmap Gauge::tinted(const QPixmap &source, const QColor &color)
@@ -1106,7 +1240,8 @@ QPixmap Gauge::tinted(const QPixmap &source, const QColor &color)
 **Hằng số trong `namespace {}`**: màu và góc chỉ dùng trong file này. Namespace không tên giữ chúng không lộ ra file khác. Muốn đổi màu theo theme thì chuyển thành `Q_PROPERTY` và đặt bằng `qproperty-` trong QSS, xem [Bài 12](../12-style-sheets/README.md).
 
 **Các setter**:
-- `setValue()` đi đúng mẫu của `Battery`: ép về khoảng hợp lệ, bỏ qua khi không đổi, `update()`, rồi `emit`. Nó **không** đụng tới cache vì giá trị chỉ ảnh hưởng lớp động.
+
+- `setValue()` đi đúng mẫu của `Battery`: ép về khoảng hợp lệ, bỏ qua khi không đổi, `update()`, rồi `emit`. Nó không đụng tới cache vì giá trị chỉ ảnh hưởng lớp động.
 - `setRange()` và `setAlarmLimit()` xoá cache vì số trên mặt và vùng cảnh báo nằm trong lớp nền.
 - `setIcon()` tô màu icon ngay khi nhận, mỗi màu một lần. `paintEvent()` chỉ chọn một trong hai pixmap đã có.
 
@@ -1120,13 +1255,13 @@ QPixmap Gauge::tinted(const QPixmap &source, const QColor &color)
 - Tạo path vành khuyên trước vì `fillArc()` dùng nó. `thickness` bằng 14% bán kính.
 - `QPixmap(size() * dpr)` và `setDevicePixelRatio(dpr)`: trên BBB `dpr` bằng 1. Trên màn hình máy tính có tỉ lệ 2 (HiDPI), pixmap có gấp đôi điểm ảnh để lớp nền không bị nhoè; toạ độ vẽ vẫn tính theo kích thước logic.
 - `painter` ở đây vẽ lên pixmap, không phải lên widget, nên được tạo bên ngoài `paintEvent()`.
-- Vạch chia và số dùng đúng kỹ thuật của mục `save`/`restore`. Chỉ ghi số ở các vạch lớn chẵn (0, 20, ..., 100) để chữ không chen nhau khi gauge nhỏ.
+- Vạch chia và số dùng đúng kỹ thuật của mục Biến đổi hệ toạ độ. Chỉ ghi số ở các vạch lớn chẵn (0, 20, ..., 100) để chữ không chen nhau khi gauge nhỏ.
 
 **`drawHeader()`**: kích thước logic của icon là `size() / devicePixelRatioF()`. Chỗ còn lại cho chữ là `width() - x`, đưa vào `elidedText()`. Khi cảnh báo, cả icon và chữ chuyển đỏ.
 
 **`paintEvent()`** theo đúng bảng Hai lớp vẽ ở trên. Phần tốn nhất (51 vạch khử răng cưa, 6 chuỗi chữ, hai lần clip theo path cho rãnh và vùng cảnh báo) nằm trong lớp nền và chỉ chạy khi cache rỗng. Mỗi lần giá trị đổi còn lại: một lần chép pixmap, một lần clip để tô cung, một tam giác, một hình tròn và một chuỗi chữ.
 
-**`tinted()`**: giống mục `CompositionMode_SourceIn`, thêm `setDevicePixelRatio()` để icon tô màu có cùng tỉ lệ với icon gốc.
+**`tinted()`**: giống mục Composition mode, thêm `setDevicePixelRatio()` để icon tô màu có cùng tỉ lệ với icon gốc.
 :::
 
 ```cpp [main.cpp]
@@ -1175,8 +1310,7 @@ int main(int argc, char *argv[])
     layout->addWidget(gauge, 1);
     layout->addWidget(slider);
 
-    QObject::connect(slider, &QSlider::valueChanged, gauge,
-                     [gauge](int v) { gauge->setValue(v / 10.0); });
+    QObject::connect(slider, &QSlider::valueChanged, gauge, [gauge](int v) { gauge->setValue(v / 10.0); });
     slider->setValue(655);
 
     if (QGuiApplication::platformName() == "linuxfb")

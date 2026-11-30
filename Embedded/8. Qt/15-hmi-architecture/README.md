@@ -4,26 +4,9 @@ Bài này dựng bộ khung cho một app nhiều màn hình: một lớp duy nh
 
 ## Tổng quan
 
-```
-+---------------------------- AppShell -----------------------------+
-| header:   [‹ Back]  Tiêu đề trang                                 |
-|                                                                   |
-| QStackedWidget                                                    |
-|   OverviewPage | EventsPage | SettingsPage | NetworkPage | ...    |
-|        |  signal: stopRequested()          |  signal: openRequested("network")
-|        v                                   v                      |
-|   AppShell quyết định: mở BottomSheet, pushPage(), popPage()...   |
-|                                                                   |
-| tab bar:  [Overview] [Events] [Settings]   (QButtonGroup)         |
-|                                                                   |
-| BottomSheet: lớp phủ, con của AppShell, không nằm trong layout    |
-+-------------------------------------------------------------------+
-          |  gọi slot, nối signal
-          v
-+------------------- hmicore (static lib, chỉ Qt Core) -------------+
-|   MotorController            EventLog (QAbstractListModel)        |
-+-------------------------------------------------------------------+
-```
+![Các vùng của AppShell và luồng gọi giữa trang, AppShell và lõi](img/architecture.png)
+
+Bên trái là màn hình thật của ví dụ cuối bài: header, vùng trang (`QStackedWidget`) và tab bar là ba phần do `AppShell` dựng; `BottomSheet` là lớp phủ cả màn hình, ẩn cho tới khi cần. Bên phải là chiều đi của lời gọi: trang chỉ phát signal lên `AppShell`, `AppShell` quyết định mở `BottomSheet`, đổi trang trong `QStackedWidget` hay gọi xuống lõi `hmicore`; lõi báo thay đổi ngược lên trang bằng signal (nét đứt).
 
 | Thành phần | Việc của nó | Không được làm |
 | --- | --- | --- |
@@ -39,9 +22,9 @@ Nguyên tắc chung đã gặp ở [Bài 8](../08-hmi-widgets/README.md#qstacked
 
 `AppShell` là widget gốc của cả app, chiếm toàn màn hình. Nó được chia làm ba phần xếp dọc: header, vùng trang, tab bar.
 
-- **Mọi trang được tạo một lần** trong constructor rồi thêm vào `QStackedWidget`. Chuyển trang chỉ là ẩn trang cũ, hiện trang mới; không `new`/`delete` widget lúc chạy, không phân mảnh bộ nhớ trên thiết bị chạy nhiều tuần.
-- **Tiêu đề của trang** lưu ngay trong trang bằng `setWindowTitle("Overview")`. Với widget con, `windowTitle` chỉ là một property, không hiện ở đâu cả; `AppShell` đọc nó để đặt lên header, không cần bảng tra riêng.
-- **Mọi `connect` giữa trang và lõi nằm trong `AppShell`.** Muốn biết bấm nút STOP dẫn tới đâu, chỉ cần đọc một file.
+- Mọi trang được tạo một lần trong constructor rồi thêm vào `QStackedWidget`. Chuyển trang chỉ là ẩn trang cũ, hiện trang mới; không `new`/`delete` widget lúc chạy, không phân mảnh bộ nhớ trên thiết bị chạy nhiều tuần.
+- Tiêu đề của trang lưu ngay trong trang bằng `setWindowTitle("Overview")`. Với widget con, `windowTitle` chỉ là một property, không hiện ở đâu cả; `AppShell` đọc nó để đặt lên header, không cần bảng tra riêng.
+- Mọi `connect` giữa trang và lõi nằm trong `AppShell`. Muốn biết bấm nút STOP dẫn tới đâu, chỉ cần đọc một file.
 
 ```cpp
 // Trang chỉ báo "người dùng muốn dừng"; AppShell quyết định phải hỏi lại trước

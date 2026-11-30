@@ -81,7 +81,7 @@ Kế thừa `QAbstractTableModel` và override:
 
 Với `QAbstractListModel` chỉ cần `rowCount()` và `data()`.
 
-Khi dữ liệu đổi, model **phải** báo cho view:
+Khi dữ liệu đổi, model phải báo cho view:
 
 | Thay đổi | Cách báo |
 |---|---|
