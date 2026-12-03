@@ -1,4 +1,4 @@
-# Devicetree
+# Device Tree
 
 ## 1. Tại sao cần Device Tree?
 
@@ -308,7 +308,7 @@ leds {
     compatible = "gpio-leds";
     led-0 {
         gpios = <&gpio1 28 GPIO_ACTIVE_HIGH>;
-        /*       ↑ phandle tham chiếu đến node gpio1 */
+        /*       ^ phandle tham chiếu đến node gpio1 */
     };
 };
 ```
@@ -798,7 +798,7 @@ static int serial_omap_probe(struct platform_device *pdev)
         dev_err(&pdev->dev, "failed to get alias\n");
         return ret;
     }
-    up->port.line = ret;      /* line = 0 → /dev/ttyO0 hoặc /dev/ttyS0 */
+    up->port.line = ret;      /* line = 0 -> /dev/ttyO0 hoặc /dev/ttyS0 */
     ...
 }
 ```
@@ -969,9 +969,9 @@ gic: interrupt-controller@8000000 {
 /* Cách đọc: <type  number  flags> */
 uart0: serial@9000000 {
     interrupts = <GIC_SPI 1 IRQ_TYPE_LEVEL_HIGH>;
-    /*            ↑ SPI (shared peripheral interrupt), không phải bus SPI!
-     *                   ↑ IRQ number (với SPI thì hwirq = number + 32)
-     *                       ↑ trigger type */
+    /*            ^ SPI (shared peripheral interrupt), không phải bus SPI!
+     *                   ^ IRQ number (với SPI thì hwirq = number + 32)
+     *                       ^ trigger type */
 };
 ```
 
@@ -1042,7 +1042,7 @@ gpio-keys {
         linux,code = <KEY_ENTER>;
         interrupt-parent = <&gpio0>;
         interrupts = <31 IRQ_TYPE_EDGE_FALLING>;
-        /*            ↑ pin  ↑ trigger type - khớp #interrupt-cells = <2> */
+        /*            ^ pin  ^ trigger type - khớp #interrupt-cells = <2> */
     };
 };
 ```
@@ -1113,22 +1113,22 @@ Mỗi quan hệ tồn tại ở hai tầng: một liên kết tĩnh trong DTB v�
 
 ```
           DEVICE TREE                              KERNEL
-  ┌────────────────────────┐             ┌────────────────────────┐
-  │ CONSUMER  tmp102@48    │   probe     │ tmp102 driver          │
-  │   alert-gpios =        │ ──────────> │   devm_gpiod_get()     │
-  │       <&gpio1 28 LOW>; │             └───────────┬────────────┘
-  └───────────┬────────────┘                         │ xin 1 GPIO
-              │ phandle + specifier                  v
-              v                          ┌────────────────────────┐
-  ┌────────────────────────┐             │ gpiolib core           │
-  │ PROVIDER  gpio1        │   probe     │   match of_node,       │
-  │   gpio-controller;     │ ──────────> │   gọi .of_xlate()      │
-  │   #gpio-cells = <2>;   │             └───────────▲────────────┘
-  └────────────────────────┘                         │ đăng ký
-                                         ┌───────────┴────────────┐
-                                         │ gpio driver            │
-                                         │   gpiochip_add_data()  │
-                                         └────────────────────────┘
+  +------------------------+             +------------------------+
+  | CONSUMER  tmp102@48    |   probe     | tmp102 driver          |
+  |   alert-gpios =        | ----------> |   devm_gpiod_get()     |
+  |       <&gpio1 28 LOW>; |             +-----------+------------+
+  +-----------+------------+                         | xin 1 GPIO
+              | phandle + specifier                  v
+              v                          +------------------------+
+  +------------------------+             | gpiolib core           |
+  | PROVIDER  gpio1        |   probe     |   match of_node,       |
+  |   gpio-controller;     | ----------> |   gọi .of_xlate()      |
+  |   #gpio-cells = <2>;   |             +-----------^------------+
+  +------------------------+                         | đăng ký
+                                         +-----------+------------+
+                                         | gpio driver            |
+                                         |   gpiochip_add_data()  |
+                                         +------------------------+
 ```
 
 ### 7.2. Quy ước chung
@@ -1212,9 +1212,9 @@ leds {
     led-heartbeat {
         label = "beaglebone:green:usr0";
         gpios = <&gpio1 21 GPIO_ACTIVE_HIGH>;
-        /*        │      │   └── cell 1: flags (active high/low, open-drain) */
-        /*        │      └────── cell 0: chân 21 của bank gpio1              */
-        /*        └───────────── phandle tới provider                        */
+        /*        |      |   +-- cell 1: flags (active high/low, open-drain) */
+        /*        |      +------ cell 0: chân 21 của bank gpio1              */
+        /*        +------------- phandle tới provider                        */
         linux,default-trigger = "heartbeat";
     };
 };
@@ -1331,7 +1331,7 @@ tmp102@48 {
 ```
 
 ```c
-struct regulator *vcc = devm_regulator_get(dev, "vcc");  /* → "vcc-supply" */
+struct regulator *vcc = devm_regulator_get(dev, "vcc");  /* -> "vcc-supply" */
 ret = regulator_enable(vcc);
 ```
 
@@ -1475,14 +1475,14 @@ Ngay khi kernel bắt đầu chạy, trước khi bất kỳ driver nào đượ
 
 ```
 DTB (flat binary)                    Kernel memory (unflattened tree)
-┌──────────────┐                     struct device_node "/"
-│ header       │                       ├── struct device_node "memory@80000000"
-│ mem rsvmap   │    unflatten_dt()     ├── struct device_node "chosen"
-│ struct block │  ──────────────→      ├── struct device_node "soc"
-│ (nodes+props)│                       │     ├── struct device_node "serial@44e09000"
-│ strings block│                       │     ├── struct device_node "i2c@4802a000"
-└──────────────┘                       │     └── ...
-                                       └── ...
++--------------+                     struct device_node "/"
+| header       |                       +-- struct device_node "memory@80000000"
+| mem rsvmap   |    unflatten_dt()     +-- struct device_node "chosen"
+| struct block |  --------------->      +-- struct device_node "soc"
+| (nodes+props)|                       |     +-- struct device_node "serial@44e09000"
+| strings block|                       |     +-- struct device_node "i2c@4802a000"
++--------------+                       |     +-- ...
+                                       +-- ...
 ```
 
 Hàm chính: `early_init_dt_scan()` và `unflatten_device_tree()` trong `drivers/of/fdt.c`.
@@ -1525,16 +1525,16 @@ Sau khi các subsystem cơ bản sẵn sàng (memory, interrupt, clock), kernel 
 
 ```
 of_platform_populate()
-  │
-  ├── / (root)
-  │   ├── soc { compatible = "simple-bus"; }
-  │   │     ├── serial@44e09000 → tạo platform_device "44e09000.serial"
-  │   │     ├── i2c@4802a000    → tạo platform_device "4802a000.i2c"
-  │   │     ├── spi@48030000    → tạo platform_device "48030000.spi"
-  │   │     └── gpio@44e07000   → tạo platform_device "44e07000.gpio"
-  │   │
-  │   └── leds { compatible = "gpio-leds"; }
-  │         → tạo platform_device "leds"
+  |
+  +-- / (root)
+  |   +-- soc { compatible = "simple-bus"; }
+  |   |     +-- serial@44e09000 -> tạo platform_device "44e09000.serial"
+  |   |     +-- i2c@4802a000    -> tạo platform_device "4802a000.i2c"
+  |   |     +-- spi@48030000    -> tạo platform_device "48030000.spi"
+  |   |     +-- gpio@44e07000   -> tạo platform_device "44e07000.gpio"
+  |   |
+  |   +-- leds { compatible = "gpio-leds"; }
+  |         -> tạo platform_device "leds"
 ```
 
 Mỗi node có property `compatible` sẽ tạo một `struct platform_device` chứa:
@@ -1552,11 +1552,11 @@ Nó tạo device cho node con trực tiếp của node được truyền vào, v
 
 ```
 (sau khi omap_i2c_probe() chạy xong cho node i2c@4802a000)
-  │
+  |
   I2C adapter driver duyệt node con:
-  ├── tmp102@48  → tạo i2c_client { addr=0x48, adapter=i2c2 }
-  ├── eeprom@50  → tạo i2c_client { addr=0x50, adapter=i2c2 }
-  └── ...
+  +-- tmp102@48  -> tạo i2c_client { addr=0x48, adapter=i2c2 }
+  +-- eeprom@50  -> tạo i2c_client { addr=0x50, adapter=i2c2 }
+  +-- ...
 ```
 
 Đây là lý do khi I2C bus driver lỗi hoặc chưa load, **tất cả** thiết bị I2C con đều biến mất - chúng phụ thuộc vào bus driver để được tạo ra.
@@ -1646,12 +1646,12 @@ static int omap_serial_probe(struct platform_device *pdev)
 Thứ tự probe không được đảm bảo. Ví dụ UART cần clock nhưng clock driver chưa probe xong:
 
 ```
-1. omap_serial_probe() gọi devm_clk_get() → clock provider chưa sẵn sàng
+1. omap_serial_probe() gọi devm_clk_get() -> clock provider chưa sẵn sàng
 2. devm_clk_get() trả -EPROBE_DEFER
 3. omap_serial_probe() trả -EPROBE_DEFER cho kernel
 4. Kernel đưa device vào "deferred probe list"
 5. ... (clock driver probe thành công) ...
-6. Kernel thử probe lại omap_serial → lần này devm_clk_get() thành công
+6. Kernel thử probe lại omap_serial -> lần này devm_clk_get() thành công
 7. UART hoạt động bình thường
 ```
 
@@ -1702,29 +1702,29 @@ i2c2: i2c@4819c000 {
 
 ```
 1. of_platform_populate()
-   → gặp node i2c@4819c000, status = "okay"
-   → tạo platform_device "4819c000.i2c"
+   -> gặp node i2c@4819c000, status = "okay"
+   -> tạo platform_device "4819c000.i2c"
 
 2. Kernel match "4819c000.i2c" với omap_i2c_driver
    (vì compatible = "ti,omap4-i2c" khớp of_match_table)
-   → gọi omap_i2c_probe()
+   -> gọi omap_i2c_probe()
 
 3. omap_i2c_probe():
    - ioremap reg 0x4819c000
    - request IRQ 30
-   - đọc clock-frequency = 400000 → cấu hình I2C speed 400 kHz
+   - đọc clock-frequency = 400000 -> cấu hình I2C speed 400 kHz
    - đăng ký I2C adapter
-   - I2C core duyệt DT node con → gặp tmp102@48
-   → tạo i2c_client { adapter=i2c2, addr=0x48 }
+   - I2C core duyệt DT node con -> gặp tmp102@48
+   -> tạo i2c_client { adapter=i2c2, addr=0x48 }
 
 4. Kernel match i2c_client với tmp102_driver
    (vì compatible = "ti,tmp102" khớp)
-   → gọi tmp102_probe()
+   -> gọi tmp102_probe()
 
 5. tmp102_probe():
    - đọc thanh ghi ID qua I2C để xác nhận thiết bị tồn tại
    - đăng ký hwmon sensor
-   → /sys/class/hwmon/hwmon0/temp1_input xuất hiện
+   -> /sys/class/hwmon/hwmon0/temp1_input xuất hiện
 
 6. Userspace đọc nhiệt độ:
    $ cat /sys/class/hwmon/hwmon0/temp1_input
@@ -1871,13 +1871,13 @@ Với Device Tree thông thường, toàn bộ mô tả phần cứng được c
 ```
 Build time:                              Boot time:
                                          (trong U-Boot)
-┌──────────┐   dtc -@     ┌──────────┐
-│ base.dts │ ──────────→  │ base.dtb │──┐
-└──────────┘              └──────────┘  │    fdt apply
-                                        ├──────────────→ DTB cuối cùng
-┌──────────┐   dtc -@     ┌──────────┐  │                (truyền cho kernel)
-│ cape.dtso│ ──────────→  │ cape.dtbo│──┘
-└──────────┘              └──────────┘
++----------+   dtc -@     +----------+
+| base.dts | ---------->  | base.dtb |--+
++----------+              +----------+  |    fdt apply
+                                        +---------------> DTB cuối cùng
++----------+   dtc -@     +----------+  |                (truyền cho kernel)
+| cape.dtso| ---------->  | cape.dtbo|--+
++----------+              +----------+
 ```
 
 Khi apply overlay, U-Boot thực hiện:
@@ -1909,7 +1909,7 @@ File overlay có đuôi `.dtso` (convention mới) hoặc `.dts` (cũ), bắt bu
 
 ```dts
 /dts-v1/;
-/plugin/;              /* ← đánh dấu đây là overlay, không phải DTS thường */
+/plugin/;              /* <- đánh dấu đây là overlay, không phải DTS thường */
 ```
 
 **Cách 1 - Tham chiếu qua label (khuyến khích):**
@@ -1994,7 +1994,7 @@ Kiểm tra DTB có symbols không:
 fdtget -l base.dtb / | grep __symbols__
 # hoặc
 fdtdump base.dtb | grep "__symbols__"
-# Nếu không thấy → compile lại với -@
+# Nếu không thấy -> compile lại với -@
 ```
 
 **Bước 2 - Compile overlay:**
@@ -2105,13 +2105,13 @@ Binding nằm trong kernel source tại:
 
 ```
 Documentation/devicetree/bindings/
-├── i2c/
-├── spi/
-├── gpio/
-├── interrupt-controller/
-├── net/
-├── iio/
-└── ...
++-- i2c/
++-- spi/
++-- gpio/
++-- interrupt-controller/
++-- net/
++-- iio/
++-- ...
 ```
 
 Tìm binding cho một compatible:
@@ -2404,7 +2404,7 @@ Ví dụ 2 - số:
 hexdump -C /sys/firmware/devicetree/base/ocp/.../ili9341@0/spi-max-frequency
 # 00000000  01 6e 36 00                                       |.n6.|
 # 00000004
-# → 0x016e3600 = 24,000,000 (big-endian!)
+# -> 0x016e3600 = 24,000,000 (big-endian!)
 ```
 
 :::warning `/sys/firmware/devicetree/base` không phản ánh việc driver đã chạy
@@ -2436,18 +2436,18 @@ Driver đăng ký thành công chỉ nghĩa là module đã load và driver có 
 
 ```
 Kiểm tra /sys/bus/<bus>/devices/<dev>/driver
-            │
-            ├── Có symlink ──────────────────→ PROBE THÀNH CÔNG ✓
-            │
-            └── Không có symlink
-                        │
-                        ├── dmesg có EPROBE_DEFER ──→ ĐANG CHỜ DEPENDENCY
-                        │                             (clock, pinctrl, regulator...)
-                        │
-                        ├── dmesg có error khác ────→ PROBE THẤT BẠI thật sự
-                        │                             (sai địa chỉ, thiếu clock...)
-                        │
-                        └── không có gì trong dmesg → DEVICE KHÔNG ĐƯỢC TẠO
+            |
+            +-- Có symlink -------------------> PROBE THÀNH CÔNG ✓
+            |
+            +-- Không có symlink
+                        |
+                        +-- dmesg có EPROBE_DEFER ---> ĐANG CHỜ DEPENDENCY
+                        |                             (clock, pinctrl, regulator...)
+                        |
+                        +-- dmesg có error khác -----> PROBE THẤT BẠI thật sự
+                        |                             (sai địa chỉ, thiếu clock...)
+                        |
+                        +-- không có gì trong dmesg -> DEVICE KHÔNG ĐƯỢC TẠO
                                                       (status disabled? node sai chỗ?)
                                                       hoặc DRIVER CHƯA BUILD/LOAD
 ```
@@ -2599,9 +2599,9 @@ dmesg | grep -i probe
     status = "okay";
 
     my-device@48 {
-        compatible = "vendor,model";   /* → chọn driver     */
-        reg = <0x48>;                  /* → địa chỉ         */
-        interrupt-parent = <&gpio0>;   /* → controller       */
+        compatible = "vendor,model";   /* -> chọn driver     */
+        reg = <0x48>;                  /* -> địa chỉ         */
+        interrupt-parent = <&gpio0>;   /* -> controller       */
         interrupts = <31 IRQ_TYPE_EDGE_FALLING>;
         clocks = <&clk 5>;
         clock-names = "core";

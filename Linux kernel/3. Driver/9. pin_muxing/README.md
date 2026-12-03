@@ -21,14 +21,14 @@ Mỗi chân pin trên SoC được kết nối với một **pad cell** (còn g�
 **Ví dụ trên AM335x (BeagleBone Black):** Chân vật lý D17 có thể được cấu hình thành:
 
 ```
-                    ┌─── Mode 0: uart1_rtsn
-                    ├─── Mode 1: timer5
-Pin D17 ──── MUX ── ├─── Mode 2: dcan0_rx
-(P9_19)             ├─── Mode 3: I2C2_SCL
-                    ├─── Mode 4: spi1_cs1
-                    ├─── Mode 5: pr1_uart0_rts_n
-                    ├─── Mode 6: (reserved)
-                    └─── Mode 7: gpio0_13
+                    +--- Mode 0: uart1_rtsn
+                    +--- Mode 1: timer5
+Pin D17 ---- MUX -- +--- Mode 2: dcan0_rx
+(P9_19)             +--- Mode 3: I2C2_SCL
+                    +--- Mode 4: spi1_cs1
+                    +--- Mode 5: pr1_uart0_rts_n
+                    +--- Mode 6: (reserved)
+                    +--- Mode 7: gpio0_13
 ```
 
 $\rightarrow$ Tại một thời điểm, chỉ một mode được chọn. Ví dụ đặt `MUX_MODE = 0` thì chân D17 hoạt động như `uart1_rtsn`, đặt `MUX_MODE = 7` thì chân D17 trở thành `gpio0_13`.
@@ -371,7 +371,7 @@ Khi một device cần pin từ nhiều nhóm khác nhau (ví dụ SPI có thêm
 &spi0 {
     pinctrl-names = "default";
     pinctrl-0 = <&spi0_pins>, <&spi0_cs1_pin>;
-    /*           └─── group 1   └─── group 2    */
+    /*           +--- group 1   +--- group 2    */
     /*           tất cả được apply cùng lúc     */
     status = "okay";
 };
@@ -389,9 +389,9 @@ Một chân vật lý trên SoC có thể được mux thành nhiều function k
 
 ```
 PAD_UART1_TX (chân vật lý)
-    ├── function 0: UART1_TX    ← chỉ chọn được 1
-    ├── function 1: GPIO1_IO16  ←
-    └── function 2: PWM1_OUT    ←
+    +-- function 0: UART1_TX    <- chỉ chọn được 1
+    +-- function 1: GPIO1_IO16  <-
+    +-- function 2: PWM1_OUT    <-
 ```
 
 Vấn đề pin conflict xảy ra khi 2 node cùng claim một chân:
@@ -413,8 +413,8 @@ Vấn đề pin conflict xảy ra khi 2 node cùng claim một chân:
 Kernel không tự động phát hiện conflict lúc parse DTS. Conflict chỉ xảy ra lúc runtime khi driver probe:
 
 ```
-uart1 probe trước   → request pin PAD_UART1_TX → thành công
-gpio_leds probe sau → request cùng pin → CONFLICT → probe thất bại
+uart1 probe trước   -> request pin PAD_UART1_TX -> thành công
+gpio_leds probe sau -> request cùng pin -> CONFLICT -> probe thất bại
 ```
 
 Ta sẽ thấy lỗi trong dmesg:
@@ -440,7 +440,7 @@ Cách xử lý pin conflict là disable node không dùng:
 };
 
 &gpio_leds {
-    status = "disabled";  /* disable → không request pin */
+    status = "disabled";  /* disable -> không request pin */
 };
 ```
 
