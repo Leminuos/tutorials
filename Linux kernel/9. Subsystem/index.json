@@ -1,9 +1,17 @@
 {
   "title": "Subsystem",
+  "description": "Các subsystem phân loại thiết bị theo chức năng và quyết định user space nhìn thấy thiết bị như thế nào. Bắt đầu từ Tổng quan để biết nên học theo thứ tự nào.",
   "toctree": [
+    { "path": "0. overview", "title": "Tổng quan về Subsystem" },
     { "path": "1. gpio", "title": "GPIO" },
     { "path": "2. i2c", "title": "I2C" },
     { "path": "3. iio", "title": "IIO" },
-    { "path": "4. spi", "title": "SPI" }
+    { "path": "4. spi", "title": "SPI" },
+    { "path": "5. input", "title": "Input" },
+    { "path": "6. leds", "title": "LED" },
+    { "path": "7. pwm", "title": "PWM" },
+    { "path": "8. hwmon", "title": "Hwmon" },
+    { "path": "9. rtc", "title": "RTC" },
+    { "path": "10. watchdog", "title": "Watchdog" }
   ]
 }
