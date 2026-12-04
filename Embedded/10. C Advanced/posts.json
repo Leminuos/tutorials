@@ -1,0 +1,46 @@
+{
+  "01-oop-inheritance": {
+    "title": "OOP trong C: đóng gói và kế thừa",
+    "date": "04-12-2026",
+    "author": "Peizzon",
+    "description": "Tổ chức code C theo hướng đối tượng",
+    "image": "img/c.png",
+    "tags": ["c", "oop"]
+  },
+
+  "02-oop-polymorphism": {
+    "title": "OOP trong C: đa hình với vtable",
+    "date": "04-12-2026",
+    "author": "Peizzon",
+    "description": "Dùng bảng con trỏ hàm để gọi nhiều loại driver STM32 qua cùng một giao diện.",
+    "image": "img/c.png",
+    "tags": ["c", "oop", "stm32", "linux"]
+  },
+
+  "03-stringify-token-pasting": {
+    "title": "Toán tử # và ## trong macro",
+    "date": "04-12-2026",
+    "author": "Peizzon",
+    "description": "Chuỗi hóa và dán token để sinh tên hàm, biến, cặp getter/setter và X-macro.",
+    "image": "img/c.png",
+    "tags": ["c", "preprocessor"]
+  },
+
+  "04-linker-section-registration": {
+    "title": "Tự đăng ký handler bằng section và linker script",
+    "date": "04-12-2026",
+    "author": "Peizzon",
+    "description": "Để mỗi module tự đăng ký lệnh và hàm khởi tạo theo level qua linker script và cơ chế constructor/destructor chạy code trước và sau main.",
+    "image": "img/c.png",
+    "tags": ["c", "linker", "stm32", "linux"]
+  },
+
+  "05-flexible-array-member": {
+    "title": "Flexible array member",
+    "date": "04-12-2026",
+    "author": "Peizzon",
+    "description": "Struct có phần dữ liệu dài thay đổi trong một lần cấp phát.",
+    "image": "img/c.png",
+    "tags": ["c", "memory"]
+  }
+}
