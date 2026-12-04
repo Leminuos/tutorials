@@ -321,7 +321,7 @@ container_of(t, struct led_dev, timer)
 = &my_dev
 ```
 
-### 5.4. `container_of` xuất hiện ở khắp nơi trong kernel
+### 5.4. Những chỗ `container_of` xuất hiện trong kernel
 
 Pattern này không chỉ dùng cho timer. Bất cứ khi nào kernel callback chỉ truyền vào một pointer đến một member cụ thể, `container_of` là cách lấy lại context:
 

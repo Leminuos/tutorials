@@ -2,57 +2,50 @@
 
 Trên MCU không có khái niệm quản lý thiết bị. Ta biết chip nào nối vào đâu ngay lúc viết code và gọi thẳng hàm của nó.
 
-Linux thì khác: một hệ thống có thể có hàng trăm thiết bị, nằm trên nhiều loại bus khác nhau (platform, i2c, spi, pci, usb, mmc), xuất hiện và biến mất bất kỳ lúc nào. Kernel luôn phải trả lời được ba câu hỏi:
+Linux thì khác: một hệ thống có thể có hàng trăm thiết bị nằm trên nhiều loại bus khác nhau (platform, i2c, spi, pci, usb, mmc), xuất hiện và biến mất bất kỳ lúc nào. Kernel luôn phải trả lời được ba câu hỏi:
 
 1. **Hiện có những thiết bị nào?** Thiết bị gắn cứng trong SoC thì biết từ Device Tree nhưng thiết bị USB thì chỉ biết khi người dùng cắm vào.
-2. **Thiết bị này do driver nào điều khiển?** Driver có thể được build-in, hoặc là module chỉ load khi cần.
+2. **Thiết bị này do driver nào điều khiển?** Driver có thể được build-in hoặc là module chỉ load khi cần.
 3. **Làm sao cho user space biết?** Node trong `/dev` phải được tạo, quyền phải được đặt, ứng dụng phải biết thiết bị vừa xuất hiện.
 
-Nếu mỗi bus tự giải quyết ba việc này theo cách riêng thì kernel sẽ có hàng chục cơ chế trùng lặp, và mỗi lần thêm một bus mới lại phải viết lại từ đầu. Vì vậy kernel có **Linux Device Model**: một cây đối tượng chung, vài struct chung và một filesystem (`sysfs`) để expose cây đó ra user space..
+Nếu mỗi bus tự giải quyết ba việc này theo cách riêng thì kernel sẽ có hàng chục cơ chế trùng lặp và mỗi lần thêm một bus mới lại phải viết lại từ đầu. Vì vậy kernel có **Linux Device Model**: một cây đối tượng chung, vài struct chung và một filesystem (`sysfs`) để expose cây đó ra user space.
 
 ## 2. kobject, kref và kset
 
-Tất cả mọi đối tượng trong `/sys` đều bắt đầu từ `struct kobject`:
-- Khi kernel tạo ra một `kobject`, sysfs sẽ tự động sinh ra một thư mục tương ứng trong `/sys`.
-- Các file bên trong thư mục đó được gọi là attributes,
-- và được ánh xạ với các callback hàm `show`() và `store`() trong kernel.
+Device Model phải quản lý hàng nghìn đối tượng (device, driver, bus, class) với các yêu cầu chung:
 
-Kết luận:
-- kobject $\rightarrow$ tạo thư mục.
-- attribute $\rightarrow$ tạo file.
-- show()/store() $\rightarrow$ quy định cách đọc/ghi file đó.
+- Tổ chức theo cây (thiết bị con nằm dưới thiết bị cha, bus chứa danh sách device...)
+- Hiển thị ra sysfs (`/sys`) để userspace xem và cấu hình
+- Biết khi nào được phép giải phóng bộ nhớ, vì một đối tượng có thể vẫn đang được nhiều nơi sử dụng (một file sysfs đang mở, một tiến trình đang giữ `/dev/mydev`...)
+- Báo sự kiện cho user space khi thiết bị xuất hiện/biến mất (uevent)
 
-**Bên trong `struct kobject`**
+Thay vì mỗi loại đối tượng tự làm lại các việc trên, kernel gom chúng vào một lớp cơ sở là kobject. Có thể hình dung theo kiểu hướng đối tượng:
+
+| Khái niệm | Tương đương OOP | Vai trò |
+| --------- | --------------- | ------- |
+| kobject   | Lớp cơ sở (base class)    | Tên, cha, bộ đếm tham chiếu, thư mục sysfs |
+| ktype     | Bảng phương thức (vtable) | Cách release, cách đọc/ghi attribute |
+| kset      | Một tập hợp/container     | Gom nhiều kobject, xử lý uevent |
+| kref      | Smart pointer             | Đếm tham chiếu, gọi hàm release khi về 0 |
+
+### 2.1. kobject
+
+Cấu trúc bên trong `struct kobject`
 
 ```c
 struct kobject {
     const char        *name;     /* tên thư mục trong /sys */
     struct list_head   entry;
-    struct kobject    *parent;   /* thư mục cha -> tạo nên cây */
+    struct kobject    *parent;   /* thư mục cha -> quyết định vị trí trong cây sysfs */
     struct kset       *kset;     /* tập hợp mà nó thuộc về */
     const struct kobj_type *ktype;  /* release() và attribute mặc định */
     struct kernfs_node *sd;      /* node tương ứng trong sysfs */
-    struct kref        kref;     /* đếm tham chiếu */
+    struct kref        kref;     /* bộ đếm tham chiếu */
     ...
 };
 ```
 
-Ba trường đáng chú ý:
-
-- **`parent`** tạo ra cấu trúc cây. Đường dẫn của một kobject trong `/sys` chính là chuỗi `name` của nó và các parent nối lại.
-- **`kref`** là bộ đếm tham chiếu. Mỗi khi ai cần giữ đối tượng thì tăng đếm, dùng xong thì giảm. Khi đếm về 0, kernel gọi `release()` trong `ktype` để giải phóng.
-- **`ktype`** quy định đối tượng này được giải phóng thế nào và có những attribute mặc định nào.
-
-**`kset` - tập hợp kobject cùng loại**
-
-`kset` vừa là một kobject, vừa là danh sách các kobject thành viên. Nó có hai việc:
-
-- Nhóm các đối tượng cùng loại lại, ví dụ tất cả device của một bus.
-- Là nơi phát **uevent**: khi một thành viên được thêm hoặc bỏ, kset chịu trách nhiệm thông báo cho userspace.
-
-**Vì sao driver gần như không bao giờ tự tạo kobject**
-
-`kobject` là hạ tầng thô. Driver không dùng nó trực tiếp mà dùng `struct device` - struct này đã nhúng một `kobject` bên trong:
+`kobject` gần như không bao giờ đứng một mình. Driver không dùng nó trực tiếp mà dùng `struct device`, struct này đã nhúng một `kobject` bên trong:
 
 ```c
 struct device {
@@ -64,9 +57,86 @@ struct device {
 };
 ```
 
-Dùng `struct device` thì được: thư mục trong sysfs, cơ chế match với driver, uevent, power management, devres. Tự tạo `kobject` trần thì chỉ được một thư mục rỗng và phải tự làm mọi thứ còn lại. Quy tắc: nếu thứ ta mô tả là một device thì luôn dùng `struct device`.
+Dùng `struct device` thì được: thư mục trong sysfs, cơ chế match với driver, uevent, power management, devres. Tự tạo `kobject` trần thì chỉ được một thư mục rỗng và phải tự làm mọi thứ còn lại.
 
 Lưu ý `container_of` ở bài [Lập trình trong Kernel Space](../1.%20kernel_programming/README.md) mục 5 chính là cách kernel đi từ `kobject` nhúng bên trong ra `struct device` chứa nó.
+
+**Mối liên hệ với sysfs**
+
+| Trong kernel      | Trong sysfs |
+| ----------------- | ----------- |
+| Một kobject       | Một thư mục |
+| kobj->parent      | Thư mục cha |
+| Một attribute     | Một file trong thư mục đó |
+| Liên kết giữa các kobject	| Một symlink |
+
+Ví dụ: `/sys/devices/platform/soc/40005400.i2c/i2c-1/1-0076/` là một chuỗi kobject lồng nhau, mỗi tầng là một struct device có kobject bên trong.
+
+### 2.2. ktype
+
+Ktype định nghĩa hành vi chung cho một nhóm kobject cùng loại:
+
+```c
+struct kobj_type {
+    void (*release)(struct kobject *kobj);           /* bắt buộc */
+    const struct sysfs_ops *sysfs_ops;               /* show/store chung */
+    const struct attribute_group **default_groups;   /* attribute mặc định */
+    /* namespace, get_ownership ... */
+};
+```
+
+`release()` là phần quan trọng nhất. Kernel gọi hàm này khi bộ đếm tham chiếu về 0 và đây là nơi duy nhất được phép giải phóng struct chứa kobject:
+
+```c
+static void my_obj_release(struct kobject *kobj)
+{
+    struct my_obj *obj = to_my_obj(kobj);
+    kfree(obj);
+}
+```
+
+Nếu kobject không có `release()`, kernel sẽ in cảnh báo vì đó gần như chắc chắn là lỗi quản lý bộ nhớ.
+
+`sysfs_ops` gồm hai hàm `show` (gọi khi user đọc file) và `store` (gọi khi user ghi file). Chúng nhận `struct attribute *` và chuyển tiếp đến hàm cụ thể của từng attribute.
+
+### 2.3. kset
+
+`kset` vừa là một kobject, vừa là danh sách các kobject thành viên.
+
+```c
+struct kset {
+    struct list_head list;              /* danh sách các kobject con */
+    spinlock_t list_lock;
+    struct kobject kobj;                /* bản thân kset cũng là kobject */
+    const struct kset_uevent_ops *uevent_ops;
+};
+```
+
+Nó đóng vai trò:
+
+- Nhóm các đối tượng cùng loại lại, ví dụ tất cả device trên một bus.
+- Là nơi phát **uevent**: khi một thành viên được thêm hoặc bỏ thì kset chịu trách nhiệm thông báo cho userspace.
+
+Ví dụ trong thực tế: mỗi `bus_type` có các kset nội bộ tương ứng với `/sys/bus/<bus>/devices/` và `/sys/bus/<bus>/drivers/`. Mỗi class có kset tương ứng với `/sys/class/<class>/`.
+
+:::warning Lưu ý
+kset quyết định đối tượng thuộc nhóm nào, còn parent quyết định đối tượng nằm ở đâu trong cây sysfs. Hai thứ này có thể khác nhau. Đó là lý do một thiết bị thật nằm ở `/sys/devices/...` (theo cây cha-con phần cứng), còn `/sys/bus/i2c/devices/` và `/sys/class/...` chỉ chứa symlink trỏ về.
+:::
+
+### 2.4. Reference counting và kref
+
+Giả sử ta rút một thiết bị USB hoặc gỡ module, trong khi lúc đó:
+
+- Một tiến trình đang đọc file sysfs của thiết bị
+- Một driver khác đang giữ con trỏ đến nó
+
+Nếu giải phóng bộ nhớ ngay thì các bên kia sẽ truy cập vùng nhớ đã bị giải phóng, gây crash hoặc lỗ hổng bảo mật. Giải pháp: đếm xem có bao nhiêu nơi đang dùng đối tượng, chỉ giải phóng khi không còn ai.
+
+Khi đếm về 0, kernel gọi callback `release()` của device. Từ đó có ba quy tắc:
+
+- **Không bao giờ `kfree()` một `struct device`.** Bộ nhớ phải được giải phóng trong `release()` vì chỉ kernel biết lúc nào không còn ai tham chiếu.
+- **Không giữ con trỏ device sau `remove()`.** Sau khi `remove()` trả về, driver phải coi như device không còn. Nếu cần dùng tiếp, phải `get_device()` trước và `put_device()` sau.
+- **Hủy mọi thứ chạy nền trong `remove()`.** Timer, workqueue, thread phải bị dừng và chờ xong (`del_timer_sync`, `cancel_work_sync`) trước khi tài nguyên bị tháo. Bỏ qua bước này là nguồn gốc kinh điển của crash lúc `rmmod`.
 
 ## 3. Bốn struct cốt lõi của device model
 
@@ -76,7 +146,6 @@ Lưu ý `container_of` ở bài [Lập trình trong Kernel Space](../1.%20kernel
 | **Driver**       | `struct device_driver`          | Trình điều khiển cho thiết bị                     |
 | **Bus**          | `struct bus_type`               | Kiểu bus kết nối (I2C, SPI, platform, PCI,...)    |
 | **Class**        | `struct class`                  | Nhóm logic của các thiết bị (net, leds, input,...)|
-| **Kobject/Kset** | `struct kobject`, `struct kset` | Hạ tầng quản lý sysfs                             |
 
 **`struct bus_type` - nơi device và driver gặp nhau**
 
@@ -93,13 +162,13 @@ struct bus_type {
 };
 ```
 
-`match()` là thứ quyết định device này có phải của driver kia khôn, và mỗi bus trả lời theo cách riêng: i2c so theo `compatible`/địa chỉ, usb so theo vendor/product ID, platform so theo `compatible` trong Device Tree. Cơ chế chung ở mục 6.
+`match()` là thứ quyết định device này có phải của driver kia không và mỗi bus trả lời theo cách riêng: i2c so theo `compatible`/địa chỉ, usb so theo vendor/product ID, platform so theo `compatible` trong Device Tree. Cơ chế chung ở mục 6.
 
 **`struct device` - một thiết bị**
 
 Mỗi `struct device` là một node trong cây `/sys/devices`. Hai trường quan trọng nhất:
 
-- `parent`: thiết bị cha. Chip nhiệt độ trên bus I2C có parent là I2C controller, controller lại có parent là bus nội của SoC. Cây này không phải để cho đẹp: nó quyết định thứ tự bật/tắt nguồn và thứ tự suspend/resume.
+- `parent`: thiết bị cha. Chip nhiệt độ trên bus I2C có parent là I2C controller, controller lại có parent là bus nội của SoC.
 - `bus` và `driver`: device này nằm trên bus nào và hiện đang được driver nào bind.
 
 **`struct device_driver` - driver đăng ký vào một bus**
@@ -107,10 +176,10 @@ Mỗi `struct device` là một node trong cây `/sys/devices`. Hai trường qu
 ```c
 struct device_driver {
     const char *name;
-    struct bus_type *bus;             /* driver thuộc đúng một bus */
+    struct bus_type *bus;             /* driver này thuộc bus nào */
     int  (*probe)(struct device *dev);
     void (*remove)(struct device *dev);
-    const struct of_device_id *of_match_table;
+    const struct of_device_id *of_match_table; /* bảng compatible cho DT */
     ...
 };
 ```
@@ -119,23 +188,57 @@ Driver không tự tìm thiết bị. Nó khai báo "tôi lái được những 
 
 **`struct class` - nhóm theo chức năng**
 
-Trong khi bus nhóm theo *cách nối dây*, class nhóm theo *thiết bị này làm gì*. Một LED nối qua GPIO và một LED nối qua chip I2C nằm trên hai bus khác nhau nhưng cùng class `leds`, nên user space điều khiển cả hai y như nhau qua `/sys/class/leds/`. Đây chính là lý do `class_create()` xuất hiện trong bài [Character Driver](../4.%20char_driver/README.md): nó đăng ký thiết bị vào một nhóm chức năng để udev biết cần tạo node nào trong `/dev`.
+Ở phần trước, bus trả lời câu hỏi: phần cứng này được kết nối thế nào và driver nào điều khiển nó? Nhưng user space thường không quan tâm điều đó. Một ứng dụng muốn bật đèn chỉ cần biết đây là một cái đèn, không quan tâm đèn đó nối vào GPIO của SoC, nằm trên chip mở rộng I2C hay được điều khiển bằng PWM.
+
+Class là góc nhìn theo chức năng: gom tất cả thiết bị cùng chức năng vào một chỗ và cho chúng cùng một giao diện, bất kể phần cứng bên dưới.
+
+Đây chính là lý do `class_create()` xuất hiện trong bài [Character Driver](../4.%20char_driver/README.md): nó đăng ký thiết bị vào một nhóm chức năng để udev biết cần tạo node nào trong `/dev`.
+
+**Bus device và class device**
+
+Cách hiểu thường gặp là driver tạo ra device rồi quản lý device đó. Trên Linux câu này chỉ đúng một nửa vì có hai loại device khác nhau:
+
+- Bus device là phần cứng thật: một con chip trên bus I2C, một khối IP trong SoC. Nó do bus hoặc Device Tree tạo ra, có trước driver và kernel bind driver vào nó. Đây là device tham gia matching.
+- Class device là giao diện để user space dùng chức năng, ví dụ `/dev/rtc0` hay `/sys/class/leds/`. Nó do driver tạo ra trong `probe()`, không tham gia matching, và không có driver nào bind vào nó.
+
+Ví dụ với một cảm biến nhiệt độ TMP102 ở địa chỉ `0x48` trên bus I2C 1:
+
+```bash
+# Bus device
+ls -l /sys/bus/i2c/devices/1-0048/driver
+# -> ../../../../bus/i2c/drivers/tmp102
+
+# Class device
+ls /sys/class/hwmon/hwmon0/
+# device  name  power  subsystem  temp1_input  temp1_max  uevent
+```
+
+```
+Device Tree  --tạo-->  BUS DEVICE  --match-->  DRIVER
+                                                  |
+                                               probe()
+                                                  |
+                                                  v
+                                            CLASS DEVICE  -->  user space
+```
+
+Một câu để nhớ: bus device là thứ driver được bind vào, class device là thứ driver tạo ra. Cách hiểu ban đầu đúng với class device, còn với bus device thì ngược lại, và đó là nửa quyết định driver có chạy hay không.
 
 **Quan hệ giữa chúng**
 
 ```
-          bus_type "i2c"                     class "hwmon"
-                |                                  |
-        +-------+--------+                         |
-   device_driver      device  -------------- (thuộc class) 
-    "tmp102"          "1-0048"
-        |                |
-   of_match_table    parent = i2c controller
-        +---- match -----+
-              probe()
+          bus_type "i2c"                      class "hwmon"
+                |                                   |
+        +-------+--------+                          |
+   device_driver     bus device               class device
+    "tmp102"          "1-0048"  <--- parent ---  "hwmon0"
+        |                |                          ^
+   of_match_table    parent = i2c controller        |
+        +---- match -----+                          |
+              probe()  ------------ tạo ------------+
 ```
 
-- Một device thuộc đúng một bus và có thể thuộc một class.
+- Một bus device thuộc đúng một bus, còn giao diện cho user space là một device khác thuộc một class.
 - Một driver thuộc đúng một bus và điều khiển được nhiều device cùng lúc.
 - Một device tại một thời điểm được bind bởi nhiều nhất một driver.
 
@@ -162,11 +265,9 @@ Sysfs giúp user:
 Điểm dễ nhầm nhất: chỉ `/sys/devices` là cây thật, tất cả chỗ khác chỉ là symlink trỏ về đó. Cùng một thiết bị xuất hiện ở nhiều nơi không phải vì có nhiều bản sao mà vì có nhiều cách tra cứu.
 
 ```bash
-# Soi một thiết bị có sẵn: UART0 trên BeagleBone Black
 ls -l /sys/class/tty/ttyS0
 # lrwxrwxrwx ... /sys/class/tty/ttyS0 -> ../../devices/platform/ocp/44e09000.serial/tty/ttyS0
 
-# Đi theo symlink là ra đúng vị trí thật trong cây
 ls /sys/devices/platform/ocp/44e09000.serial/
 # driver  driver_override  modalias  of_node  power  subsystem  tty  uevent
 ```
@@ -328,7 +429,7 @@ sysfs là ABI: một khi file đã có tên và định dạng, script của ng�
 
 ## 6. Cơ chế match và probe tổng quát
 
-Device và driver xuất hiện độc lập và không theo thứ tự nào: device có thể có trước (gắn cứng trong Device Tree, kernel tạo lúc boot) hoặc driver có trước (module load sẵn rồi mới cắm USB). Device model xử lý bằng cách **thử ghép ở cả hai chiều**:
+Device và driver xuất hiện độc lập và không theo thứ tự nào: device có thể có trước (gắn cứng trong Device Tree, kernel tạo lúc boot) hoặc driver có trước (module load sẵn rồi mới cắm USB). Device model xử lý bằng cách thử ghép ở cả hai chiều:
 
 ```
 device_register(dev)                  driver_register(drv)
@@ -455,43 +556,16 @@ udevadm trigger --subsystem-match=tty
 
 Đây là hậu trường của `class_create()` và `device_create()` mà bài [Character Driver](../4.%20char_driver/README.md) sẽ dùng: driver chỉ đăng ký device vào một class, kernel phát uevent, và udev là bên thật sự tạo ra file trong `/dev`.
 
-## 8. Lifetime và reference counting
+## 8. Debug device model
 
-`struct device` có thể bị nhiều bên giữ cùng lúc: driver đang dùng nó, sysfs đang có file mở, một device con đang trỏ vào nó như parent. Vì vậy nó không bị giải phóng theo lệnh, mà theo bộ đếm tham chiếu.
+Khi driver không chạy, gần như luôn truy được bằng bốn câu hỏi theo thứ tự. Dừng lại ở câu đầu tiên có câu trả lời là không, vì mỗi bước đều cần bước trước đã đúng.
 
-```c
-struct device *dev = get_device(target);   /* +1, bảo đảm dev còn sống */
-if (!dev)
-    return -ENODEV;
-...
-put_device(dev);                           /* -1, có thể kích hoạt release() */
-```
-
-Khi đếm về 0, kernel gọi callback `release()` của device. Từ đó ra ba quy tắc:
-
-- **Không bao giờ `kfree()` một `struct device`.** Bộ nhớ phải được giải phóng trong `release()`, vì chỉ kernel biết lúc nào không còn ai tham chiếu. Tự free sớm là use-after-free, thường biểu hiện thành oops khi user space `cat` một file sysfs của device đã gỡ.
-- **Không giữ con trỏ device sau `remove()`.** Sau khi `remove()` trả về, driver phải coi như device không còn. Nếu cần dùng tiếp (ví dụ trong một work đang chờ), phải `get_device()` trước và `put_device()` sau.
-- **Hủy mọi thứ chạy nền trong `remove()`.** Timer, workqueue, thread phải bị dừng và chờ xong (`del_timer_sync`, `cancel_work_sync`) trước khi tài nguyên bị tháo. Bỏ qua bước này là nguồn gốc kinh điển của crash lúc `rmmod`.
-
-devres ở bài [Lập trình trong Kernel Space](../1.%20kernel_programming/README.md) mục 6 nằm đúng trong khung này: `devm_*` gắn tài nguyên vào vòng đời device, nên chúng được tháo tại thời điểm device detach - không sớm hơn, không muộn hơn.
-
-## 9. Debug device model
-
-Khi driver không chạy, gần như luôn có thể truy được bằng bốn câu hỏi theo thứ tự:
-
-```
-1. Device có tồn tại không?      ls /sys/bus/<bus>/devices/
-   -> Nếu không thì vấn đề ở khai báo Device Tree hoặc thiết bị không được phát hiện
-
-2. Driver đã đăng ký chưa?       ls /sys/bus/<bus>/drivers/
-   -> Nếu không thì module chưa load hoặc CONFIG_* chưa bật
-
-3. Hai bên đã bind chưa?         ls -l /sys/bus/<bus>/devices/<dev>/driver
-   -> Nếu không thì match thất bại: compatible/id_table không khớp
-
-4. probe() có thành công không?   dmesg | grep <tên driver>
-   -> đọc mã lỗi; -EPROBE_DEFER nghĩa là đang chờ provider khác
-```
+| Bước | Câu hỏi | Kiểm tra | Nếu không |
+| --- | --- | --- | --- |
+| 1 | Device có tồn tại? | `ls /sys/bus/<bus>/devices/` | khai báo trong Device Tree sai hoặc thiết bị không được phát hiện |
+| 2 | Driver đã đăng ký? | `ls /sys/bus/<bus>/drivers/` | module chưa load hoặc `CONFIG_*` chưa bật |
+| 3 | Hai bên đã bind? | `ls -l /sys/bus/<bus>/devices/<dev>/driver` | match thất bại, `compatible` hoặc `id_table` không khớp |
+| 4 | `probe()` thành công? | `dmesg \| grep <tên driver>` | đọc mã lỗi trong log, `-EPROBE_DEFER` là đang chờ provider khác |
 
 Các lệnh hay dùng:
 

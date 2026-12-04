@@ -354,7 +354,7 @@ Trong file board `.dts` - bật peripheral và thêm thiết bị con:
 
 ## 4. Các property cần biết
 
-### 4.1. `compatible`
+### 4.1. Thuộc tính `compatible`
 
 `compatible` là property quan trọng nhất trong Device Tree. Nó là chìa khoá giúp kernel có thể ghép cặp node với driver.
 
@@ -407,7 +407,7 @@ Kernel sẽ duyệt từng chuỗi trong `compatible` của node theo thứ tự
 };
 ```
 
-### 4.2. `#address-cells` và `#size-cells`
+### 4.2. Thuộc tính `#address-cells` và `#size-cells`
 
 Hai property này đặt trên node cha, quy định cách đọc property `reg` của các node con:
 
@@ -433,7 +433,7 @@ Các tổ hợp thường gặp:
 `#address-cells` của node quy định cách đọc `reg` của các node con trực tiếp, chứ không phải `reg` của node đó. Đây là lỗi hiểu nhầm phổ biến nhất khi viết DTS.
 :::
 
-### 4.3. `reg`
+### 4.3. Thuộc tính `reg`
 
 Thuộc tính `reg` mô tả vị trí của thiết bị trong không gian địa chỉ của node cha:
 
@@ -502,7 +502,7 @@ $\rightarrow$ Kernel dựa vào đây để map vùng đó vào virtual address 
 };
 ```
 
-### 4.4. `ranges`
+### 4.4. Thuộc tính `ranges`
 
 Nếu node con nằm trong một bus, `reg` của nó là địa chỉ trong không gian địa chỉ của bus, không phải địa chỉ vật lý CPU. Khi đó, bus node có thuộc tính `ranges` để ánh xạ lại sang địa chỉ vật lý.
 
@@ -544,7 +544,7 @@ soc {
 
 Ngoài ra còn `dma-ranges` - cùng định dạng, nhưng mô tả ánh xạ địa chỉ nhìn từ phía **DMA master** thay vì từ CPU.
 
-### 4.5. `status`
+### 4.5. Thuộc tính `status`
 
 Một chuỗi ký tự cho biết node có được kích hoạt hay không.
 
@@ -673,7 +673,7 @@ Muốn giữ command line trong DTS thì phải xóa biến `bootargs` trong ubo
 
 hoặc dùng `CONFIG_CMDLINE_FORCE=y` phía kernel.
 
-#### 5.1.2. `bootargs` và thứ tự ưu tiên command line
+#### 5.1.2. Thuộc tính `bootargs` và thứ tự ưu tiên command line
 
 Kernel đọc `bootargs` rất sớm, trong `early_init_dt_scan_chosen()` (`drivers/of/fdt.c`), trước cả khi memory subsystem sẵn sàng. Giá trị được copy vào `boot_command_line[]` và sau đó trở thành nội dung của `/proc/cmdline`.
 
@@ -693,7 +693,7 @@ cat /proc/device-tree/chosen/bootargs   # giá trị nằm trong DTB
 Hai giá trị này khác nhau khi `CONFIG_CMDLINE_FORCE`/`EXTEND` được bật hoặc khi kernel tự thêm/sửa tham số.
 :::
 
-#### 5.1.3. `stdout-path`
+#### 5.1.3. Thuộc tính `stdout-path`
 
 `stdout-path` cho biết thiết bị nào là console mặc định. Cú pháp:
 
@@ -1065,7 +1065,7 @@ Khai báo `interrupt-parent` trên từng node rất lặp lại nếu hầu h�
 };
 ```
 
-### 6.5. `interrupts-extended`
+### 6.5. Thuộc tính `interrupts-extended`
 
 Khi một thiết bị có nhiều interrupt đến từ **các controller khác nhau**, `interrupt-parent` + `interrupts` không đủ. Dùng `interrupts-extended` - mỗi entry mang theo phandle của controller riêng:
 
