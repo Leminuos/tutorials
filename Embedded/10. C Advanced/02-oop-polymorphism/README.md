@@ -1,6 +1,6 @@
 Bài trước đã xây được lớp cha `sensor_t` và hai lớp con `lm75_t`, `ntc_t` bằng cách nhúng struct. Nhưng mới chỉ dùng chung được dữ liệu. Còn hành vi thì khác nhau: LM75 đọc nhiệt độ qua I2C, NTC đọc ADC rồi tính theo công thức. Bài này giải quyết câu hỏi: làm sao gọi `sensor_read(s)` mà không cần biết `s` là loại cảm biến nào và mỗi loại tự chạy đúng code của mình. Đó là đa hình và công cụ để làm nó trong C là bảng hàm ảo (vtable).
 
-## Vấn đề
+## 1. Vấn đề
 
 Cách đầu tiên ai cũng có thể nghĩ tới là thêm một trường `type` và rẽ nhánh:
 
@@ -20,7 +20,7 @@ int sensor_read(sensor_t *s, float *celsius)
 
 Cách này chạy được nhưng không mở rộng tốt. Ngoài `read` còn có `init`, `sleep`, `self_test`... và hàm nào cũng có một `switch` như vậy. Thêm cảm biến SHT31 nghĩa là phải sửa tất cả các `switch` đó và module `sensor.c` phải include header của mọi driver cụ thể. Phần chung lại phụ thuộc vào phần riêng, ngược lại với mong muốn.
 
-## Virtual table
+## 2. Virtual table
 
 Thay vì `switch`, mỗi đối tượng tự mang theo con trỏ tới hàm của nó:
 
@@ -231,7 +231,7 @@ void ntc_create(ntc_t *dev, const char *name, ADC_HandleTypeDef *hadc, float bet
 }
 ```
 
-## Ứng dụng
+## 3. Ứng dụng
 
 ```c
 // app.c
@@ -276,7 +276,7 @@ void app_enter_low_power(void)
 }
 ```
 
-## Lợi ích thực tế
+## 4. Lợi ích thực tế
 
 Vì logic ứng dụng chỉ phụ thuộc vào `sensor_t`, ta có thể viết một cảm biến giả trả về giá trị tùy ý và chạy test trên PC:
 
@@ -315,7 +315,7 @@ void test_overheat_triggers_fan(void)
 
 Đây cũng chính là cách viết lớp HAL để cùng một code ứng dụng chạy được trên nhiều dòng chip: mỗi dòng chip cung cấp một vtable riêng.
 
-## Ghi đè một phần và gọi lại hàm lớp cha
+## 5. Ghi đè một phần và gọi lại hàm lớp cha
 
 Đôi khi lớp con chỉ muốn bổ sung hành vi chứ không thay thế hoàn toàn. Ví dụ `lm75_alarm_t` đọc nhiệt độ như LM75 bình thường nhưng sau đó so sánh với ngưỡng. Để lớp con dùng lại được, `lm75.c` bỏ `static` ở các hàm cần chia sẻ và khai báo chúng trong header:
 

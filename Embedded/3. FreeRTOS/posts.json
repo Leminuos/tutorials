@@ -35,11 +35,11 @@
     "tags": ["freertos"]
   },
 
-  "5. đồng-bộ-hoá-và-mutual-exclusion": {
-    "title": "Đồng bộ hoá và mutual exclusion",
+  "5. shared-resources": {
+    "title": "Shared resources",
     "date": "10-01-2026",
     "author": "Peizzon",
-    "description": "Cơ chế đồng bộ và mutual exclusion trong RTOS.",
+    "description": "Race condition, critical section, phân loại tài nguyên.",
     "image": "img/logo-freertos.png",
     "tags": ["freertos"]
   },
@@ -71,7 +71,25 @@
     "tags": ["freertos"]
   },
 
-  "9. task-notification": {
+  "9. sync-primitive-selection": {
+    "title": "Chọn cơ chế đồng bộ",
+    "date": "05-12-2026",
+    "author": "Peizzon",
+    "description": "Khi nào dùng mutex, binary semaphore, counting semaphore và ví dụ cách sử dụng.",
+    "image": "img/logo-freertos.png",
+    "tags": ["freertos"]
+  },
+
+  "90. event-group": {
+    "title": "Event group",
+    "date": "05-12-2026",
+    "author": "Peizzon",
+    "description": "Chờ nhiều sự kiện, đánh thức nhiều task và đồng bộ task bằng event group.",
+    "image": "img/logo-freertos.png",
+    "tags": ["freertos"]
+  },
+
+  "91. task-notification": {
     "title": "Task nofification",
     "date": "10-01-2026",
     "author": "Peizzon",
@@ -80,7 +98,25 @@
     "tags": ["freertos"]
   },
 
-  "90. software-timer": {
+  "92. streambuffer": {
+    "title": "Stream buffer",
+    "date": "10-01-2026",
+    "author": "Peizzon",
+    "description": "Stream buffer trong FreeRTOS.",
+    "image": "img/logo-freertos.png",
+    "tags": ["freertos"]
+  },
+
+  "93. ipc-selection": {
+    "title": "Chọn cơ chế IPC",
+    "date": "05-12-2026",
+    "author": "Peizzon",
+    "description": "Chọn queue, mailbox, task notification, stream buffer hay message buffer để truyền dữ liệu giữa các task.",
+    "image": "img/logo-freertos.png",
+    "tags": ["freertos"]
+  },
+
+  "94. software-timer": {
     "title": "Software timer",
     "date": "10-01-2026",
     "author": "Peizzon",
@@ -89,7 +125,7 @@
     "tags": ["freertos"]
   },
 
-  "91. interrupt-management": {
+  "95. interrupt-management": {
     "title": "Interrupt management",
     "date": "10-01-2026",
     "author": "Peizzon",
@@ -98,21 +134,12 @@
     "tags": ["freertos", "interrupt"]
   },
 
-  "92. debug": {
+  "96. debug": {
     "title": "Các phương pháp debug",
     "date": "10-01-2026",
     "author": "Peizzon",
     "description": "Các kỹ thuật debug trong FreeRTOS.",
     "image": "img/logo-freertos.png",
     "tags": ["freertos", "debug"]
-  },
-
-  "93. streambuffer": {
-    "title": "Stream buffer",
-    "date": "10-01-2026",
-    "author": "Peizzon",
-    "description": "Stream buffer trong FreeRTOS.",
-    "image": "img/logo-freertos.png",
-    "tags": ["freertos"]
   }
 }

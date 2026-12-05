@@ -384,65 +384,403 @@ Hiện tượng này có thể diễn ra như sau:
 
 ## Thiết kế task
 
-Nhiều người mới dùng RTOS có xu hướng tạo task cho mọi thứ. Nhưng mỗi task có chi phí: RAM cho stack, context switch overhead, và quan trọng nhất là tăng độ phức tạp về synchronization. Vì vậy trước khi quyết định tạo task riêng cho một công việc nào đó, ta cần phải xem xét thật kỹ lưỡng xem công việc này có nhất thiết phải tạo task không
+Các phần trên đã giải thích task là gì và hoạt động ra sao. Khi bắt tay vào một dự án thật, câu hỏi tiếp theo là: **công việc nào cần task riêng, chia task theo nguyên tắc nào, priority và stack size bao nhiêu?**
 
-Khi tạo task thì ta cũng cần phải xem xét đến độ ưu tiên và kích thước stack của task.
+Người mới dùng RTOS thường tạo task cho mọi thứ: mỗi cảm biến một task, mỗi ngoại vi một task. Cách này nhìn thì gọn nhưng nhanh chóng dẫn tới thiếu RAM, nhiều chỗ phải đồng bộ và khó debug. Phần này đi qua từng câu hỏi trên một ví dụ cụ thể.
 
-**Blocking I/O**
+### Ví dụ: data logger
 
-"Blocking" nghĩa là đoạn code phải dừng lại và chờ một thứ gì đó bên ngoài mà nó không kiểm soát được thời điểm hoàn thành. Trong thời gian chờ, nếu nó nằm trong một task riêng, RTOS sẽ chuyển CPU sang task khác - không lãng phí thời gian. Nhưng nếu nó nằm chung với code khác trong cùng một task, thì mọi thứ phía sau đều phải chờ theo.
+Một data logger gắn trên động cơ trong nhà máy, chạy trên STM32F4 với FreeRTOS. Thiết bị cần làm các việc sau:
 
-Ví dụ: Máy pha cà phê thông minh
+| # | Công việc | Khi nào chạy | Yêu cầu thời gian |
+|---|-----------|--------------|-------------------|
+| 1 | Lấy mẫu ADC đo độ rung bằng DMA, tính giá trị RMS mỗi block 500 mẫu | Ngắt DMA báo đầy nửa buffer | Phải xử lý xong trong 50 ms, trước khi DMA ghi đè |
+| 2 | Đọc cảm biến nhiệt độ, độ ẩm qua I2C | Mỗi 1 s | Trễ vài trăm ms không sao |
+| 3 | Quy đổi đơn vị, tính trung bình trượt | Sau mỗi lần đọc cảm biến | Chỉ là tính toán |
+| 4 | Hiển thị lên LCD, đọc 3 nút bấm | Mỗi 200 ms và khi nhấn nút | Người dùng thấy chậm nếu trên 200-300 ms |
+| 5 | Ghi log vào thẻ SD | Mỗi 10 s | Mỗi lần ghi mất 10-200 ms, không đoán trước được |
+| 6 | Gửi dữ liệu lên server qua module Wi-Fi | Mỗi 60 s | Một lần gửi có thể mất 1-5 s |
+| 7 | Nháy LED trạng thái | Mỗi 500 ms | Không quan trọng |
+| 8 | Nuôi watchdog | Liên tục | Không được để hệ thống treo |
 
-Hình dung một máy cà phê có: màn hình LCD hiển thị menu, cảm biến nhiệt độ nước, bơm nước, cối xay hạt, cân điện tử đo lượng cà phê, nút bấm chọn loại đồ uống, và module Wi-Fi gửi thống kê sử dụng lên server.
+Nếu mỗi dòng là một task, ta có 8 task, 8 stack và rất nhiều chỗ phải đồng bộ. Các phần dưới đây sẽ xem dòng nào thật sự cần task.
 
-Máy cà phê đọc cảm biến nhiệt độ qua I2C mất vài ms mỗi lần, nhưng ta muốn đọc mỗi 500ms. Giữa các lần đọc, task này gọi `vTaskDelay(500ms)` và ngủ - đó là blocking có chủ đích. Nếu ta gộp việc đọc nhiệt độ vào cùng với điều khiển bơm nước, thì trong 500ms task ngủ chờ sensor, bơm nước cũng không được điều khiển.
+### Chi phí của một task
 
-Ngược lại, tính toán lượng nước cần dùng dựa trên loại đồ uống chỉ là một phép tính thuần túy - vài phép nhân, tra bảng, xong ngay trong vài ms, không chờ ai cả. Đoạn code này không cần task riêng, nó chỉ là một function call bình thường bên trong task nào đó.
+Trước khi tạo task, cần biết mỗi task tốn gì:
 
-Tóm lại: nếu một công việc phải chờ I/O, chờ event, chờ data từ bên ngoài $\rightarrow$ Nó là ứng viên tốt cho task riêng. Nếu nó chỉ tính toán rồi xong $\rightarrow$ gọi nó như function bình thường là đủ.
+- **RAM**: TCB cộng với stack riêng. Một task gọi `printf` hoặc thư viện mạng thường cần 1-4 KB stack. Trên MCU có 64-128 KB RAM, 10 task có thể chiếm phần lớn bộ nhớ.
+- **Thời gian CPU**: mỗi lần context switch tốn vài trăm chu kỳ trên Cortex-M. Không lớn nhưng nhiều task đánh thức nhau liên tục thì cộng lại đáng kể.
+- **Độ phức tạp**: đây là chi phí lớn nhất. Mỗi task mới là một luồng chạy có thể chen vào giữa các luồng khác. Hai task cùng dùng một biến là phải nghĩ đến race condition, mutex, deadlock, priority inversion.
 
-**Deadline khác nhau**
-
-Câu hỏi này giúp ta quyết định khi hai công việc đều blocking nhưng tần suất hoặc độ khẩn cấp khác nhau.
-
-Trong máy cà phê: điều khiển nhiệt độ nước cần phản hồi nhanh - nếu nhiệt vượt 96°C mà ta không tắt heater trong vòng 100-200ms, nước sẽ quá nóng, cà phê bị cháy vị. Trong khi đó, gửi thống kê lên Wi-Fi hoàn toàn có thể chậm 5-10 giây mà không ai quan tâm.
-
-Nếu ta gộp hai việc này vào cùng một task, chuyện gì xảy ra? Khi task đang bận gửi HTTP request lên server (có thể mất 2-3 giây nếu mạng chậm), thì suốt thời gian đó việc kiểm soát nhiệt độ bị đình trệ. Đây chính là lý do tách: hai deadline khác nhau $\rightarrow$ hai priority khác nhau $\rightarrow$ hai task khác nhau.
-
-Nhưng nếu cân lượng cà phê và điều khiển cối xay đều cần phản hồi trong khoảng 50-100ms và luôn hoạt động cùng lúc trong quá trình xay (cân đủ $\rightarrow$ dừng xay), thì chúng có cùng deadline $\rightarrow$ có thể gộp vào một task duy nhất.
-
-## Phân loại task theo vai trò
-
-Trong một hệ thống embedded điển hình, task thường rơi vào các nhóm sau:
-- Event-driven task: Ngủ hầu hết thời gian, chỉ thức khi có event. Dùng queue hoặc task notification để đánh thức. Ví dụ: task xử lý touch input.
-- Periodic task: Task này cho các công việc cần được chạy theo đều đặn theo chu ký được xác định bởi các yêu cầu bên ngoài, và task chủ động ngủ chờ đến đúng thời điểm. Ví dụ: task đọc sensor mỗi 100ms, task cập nhật UI.
-- Continuous task: Task này cho các công việc hạy liên tục. Ví dụ: audio decode task liên tục đọc data từ queue, decode, rồi push sang I2S. Loại này cần đặc biệt cẩn thận về yield để tránh starve task khác.
-
-## Priority
-
-Nguyên tắc đơn giản nhất là: task nào cần phản hồi nhanh nhất thì có độ ưu tiên cao hơn. 
-
-"Phản hồi nhanh" ở đây nghĩa là deadline ngắn - khoảng thời gian tối đa từ lúc event xảy ra đến lúc hệ thống phải xử lý xong.
-
-Áp dụng vào máy cà phê:
-- Điều khiển heater (deadline ~100ms): Nếu nhiệt độ vượt ngưỡng mà không tắt heater kịp, có thể hư thiết bị hoặc gây nguy hiểm. Đây là deadline ngắn nhất $\rightarrow$ priority cao nhất.
-- Điều khiển bơm/xay (deadline ~200-500ms): Nếu chậm nửa giây, cà phê có thể hơi khác vị nhưng không nguy hiểm. Deadline trung bình $\rightarrow$ priority trung bình.
-- Cập nhật UI (deadline ~100-200ms): Người dùng nhìn thấy màn hình chậm một chút cũng không sao. Deadline thoải mái $\rightarrow$ priority thấp hơn.
-- Gửi Wi-Fi stats (deadline ~vài giây đến vài phút): Hoàn toàn không khẩn cấp. Chậm bao lâu cũng được $\rightarrow$ priority thấp nhất.
-
-Kết quả sắp xếp tự nhiên: heater > bơm/xay > UI > Wi-Fi. Ta không cần thuộc công thức toán học nào - chỉ cần hỏi "nếu task này bị trễ thì hậu quả tệ đến đâu?" rồi xếp hạng theo mức độ nghiêm trọng.
-
-:::warning
-Priority cao không có nghĩa là "chạy nhiều hơn". Task heater có priority cao nhất nhưng hầu hết thời gian nó đang ngủ chờ timer 100ms. Nó chỉ thức dậy, đọc sensor, quyết định bật/tắt heater, rồi ngủ tiếp - tổng cộng chỉ chiếm CPU vài trăm microsecond mỗi lần. Priority cao chỉ đảm bảo rằng khi nó cần chạy, nó được chạy ngay, không phải đợi task nào khác xong trước.
+:::tip Mẹo
+Số task ít nhất mà vẫn đáp ứng được yêu cầu thời gian là số task tốt nhất.
 :::
+
+### Khi nào cần tạo task?
+
+Một công việc nên có task riêng khi thỏa mãn ít nhất một trong bốn điều kiện sau.
+
+**1. Công việc phải chờ (blocking)**
+
+Blocking nghĩa là đoạn code phải dừng lại chờ một thứ mà nó không kiểm soát được thời điểm xong: chờ ngắt, chờ thẻ SD ghi xong, chờ module Wi-Fi trả lời. Gọi `vTaskDelay` để chờ tới chu kỳ tiếp theo cũng là blocking, chỉ là blocking có chủ đích.
+
+Khi công việc nằm trong task riêng, lúc nó chờ thì RTOS chuyển CPU cho task khác. Nếu nó nằm chung task với công việc khác, mọi thứ phía sau đều phải chờ theo.
+
+Ví dụ: đọc cảm biến I2C mất vài ms, sau đó phải chờ gần 1 s tới lần đọc tiếp. Nếu gộp chung task với xử lý ADC, trong lúc task ngủ chờ cảm biến thì không ai xử lý block ADC, và DMA ghi đè mất dữ liệu.
+
+Ngược lại, quy đổi đơn vị và tính trung bình trượt chỉ là vài phép nhân, xong trong vài µs, không chờ gì cả. Nó chỉ cần là một hàm được gọi trong task đọc cảm biến.
+
+**2. Yêu cầu thời gian khác hẳn các công việc khác**
+
+Xử lý block ADC phải xong trong 50 ms, còn gửi Wi-Fi chậm vài giây cũng không sao. Nếu gộp hai việc vào một task, trong lúc chờ module Wi-Fi trả lời có thể tới 5 s, DMA đã ghi đè dữ liệu ADC 100 lần. Hai yêu cầu thời gian khác nhau thì cần hai priority khác nhau, tức là hai task.
+
+**3. Thời gian chạy dài hoặc không đoán trước được**
+
+Ghi thẻ SD (10-200 ms), gửi dữ liệu qua mạng, vẽ lại toàn màn hình. Đặt chúng ở task riêng có priority thấp để scheduler có thể tạm dừng chúng giữa chừng khi có việc gấp hơn.
+
+**4. Cần một nơi duy nhất quản lý một thiết bị**
+
+Thẻ SD và module Wi-Fi là các thiết bị mà nhiều nơi muốn dùng. Thay vì để nhiều task cùng gọi driver SD rồi bảo vệ bằng mutex, ta để một task duy nhất được dùng thẻ SD (gọi là **gatekeeper task**). Task khác muốn ghi gì thì gửi dữ liệu cho nó qua queue. Chỉ một task chạm vào thiết bị thì không cần đồng bộ.
+
+**Khi nào không cần task**
+
+| Tình huống | Dùng gì thay task |
+|------------|-------------------|
+| Chỉ tính toán rồi trả kết quả (quy đổi đơn vị, CRC, lọc số) | Một hàm, gọi trong task cần kết quả |
+| Việc định kỳ rất ngắn, không chờ gì (nháy LED) | Software timer callback |
+| Việc chỉ mất vài chục chu kỳ CPU khi có ngắt (xóa cờ, đọc thanh ghi) | Làm luôn trong ISR |
+| Các bước luôn chạy nối tiếp: A xong mới tới B, B xong mới tới C | Một task gọi A, B, C lần lượt |
+
+Trường hợp cuối hay bị làm sai nhất. Ví dụ: task đọc ADC gửi mẫu cho task lọc, task lọc gửi tiếp cho task tính RMS. Ba bước này luôn chạy nối tiếp nhau, không bước nào chạy song song với bước nào. Tách ra ba task chỉ tốn thêm hai queue và ba stack mà không nhanh hơn chút nào.
+
+:::warning Lưu ý
+Software timer callback chạy trong daemon task của FreeRTOS. Callback không được gọi hàm có thể block và phải thật ngắn, nếu không mọi software timer khác đều bị trễ theo.
+:::
+
+### Phân loại task theo cách hoạt động
+
+Task trong hệ thống nhúng thường thuộc một trong ba nhóm. Biết task thuộc nhóm nào sẽ biết nên viết vòng lặp của nó thế nào.
+
+**Event-driven task**: ngủ phần lớn thời gian, chỉ thức dậy khi có sự kiện. Được đánh thức bằng queue hoặc task notification.
+
+Ví dụ: task xử lý ADC ngủ cho tới khi ngắt DMA báo đã đầy nửa buffer.
+
+```c
+static void vAcqTask(void *pvParameters)
+{
+    for (;;)
+    {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);   /* ngủ tới khi ISR DMA báo */
+        process_block(s_ready_half);               /* tính RMS 500 mẫu */
+    }
+}
+```
+
+**Periodic task**: chạy theo chu kỳ cố định, giữa các lần chạy thì ngủ.
+
+Ví dụ: task đọc cảm biến mỗi 1 s. Nên dùng `vTaskDelayUntil` thay vì `vTaskDelay`:
+- `vTaskDelay(1000)` ngủ 1000 tick tính từ lúc gọi. Thời gian đọc cảm biến bị cộng thêm vào mỗi vòng nên chu kỳ thực tế là 1000 ms cộng thời gian xử lý, và bị trôi dần.
+- `vTaskDelayUntil` ngủ tới mốc thời gian cố định tiếp theo, nên chu kỳ luôn đúng 1000 ms.
+
+```c
+static void vSensorTask(void *pvParameters)
+{
+    TickType_t xLastWake = xTaskGetTickCount();
+
+    for (;;)
+    {
+        vTaskDelayUntil(&xLastWake, pdMS_TO_TICKS(1000));   /* đúng mỗi 1 s */
+
+        sensor_raw_t raw;
+        if (sensor_read(&raw) == 0) sensor_update(&raw);
+    }
+}
+```
+
+**Continuous task**: luôn có việc để làm và không tự ngủ. Ví dụ: task giải mã audio liên tục. Data logger không có task loại này.
+
+Loại này cần cẩn thận nhất vì task không bao giờ block sẽ chiếm hết CPU, mọi task có priority thấp hơn không bao giờ được chạy. Quy tắc:
+- Đặt nó ở priority thấp nhất trong các task ứng dụng.
+- `taskYIELD()` chỉ nhường CPU cho task cùng priority, không giúp được task có priority thấp hơn.
+
+### Nguyên tắc chia task
+
+**Mỗi task chỉ chờ ở một chỗ**
+
+Một task tốt có dạng: chờ ở đầu vòng lặp, xử lý rồi quay lại chờ như hai ví dụ ở trên.
+
+Nếu một task cần phản ứng với nhiều loại sự kiện, gom tất cả vào một queue thay vì chờ lần lượt ở nhiều chỗ. Ví dụ task giao diện nhận cả nút bấm, yêu cầu vẽ lại và báo động:
+
+```c
+typedef enum {
+    UI_EVT_REDRAW,        /* timer 200 ms: vẽ lại màn hình */
+    UI_EVT_BUTTON,        /* ISR nút bấm */
+    UI_EVT_ALARM,         /* task Acq báo rung quá ngưỡng */
+} ui_evt_type_t;
+
+typedef struct {
+    ui_evt_type_t type;
+    uint32_t      arg;
+} ui_evt_t;
+
+static void vUiTask(void *pvParameters)
+{
+    ui_evt_t evt;
+
+    for (;;)
+    {
+        xQueueReceive(xUiQueue, &evt, portMAX_DELAY);   /* chờ ở một chỗ duy nhất */
+
+        switch (evt.type)
+        {
+        case UI_EVT_REDRAW: ui_redraw();             break;
+        case UI_EVT_BUTTON: ui_on_button(evt.arg);   break;
+        case UI_EVT_ALARM:  ui_show_alarm(evt.arg);  break;
+        }
+    }
+}
+```
+
+Cách viết này gọi là event loop. Lợi ích: mọi trạng thái của giao diện chỉ do một task đọc/ghi nên không cần mutex.
+
+Ngược lại, cách viết sau là dấu hiệu thiết kế chưa tốt:
+
+```c
+/* KHÔNG NÊN: kiểm tra cờ toàn cục liên tục */
+for (;;)
+{
+    if (g_button_pressed) { ... }
+    if (g_alarm_flag)     { ... }
+    if (g_need_redraw)    { ... }
+    vTaskDelay(pdMS_TO_TICKS(1));
+}
+```
+
+Task này thức dậy 1000 lần mỗi giây dù không có gì để làm, và mỗi cờ toàn cục là một chỗ có thể xảy ra race condition với ISR.
+
+**Gộp những việc cùng nhịp, cùng dữ liệu**
+
+Hai công việc nên nằm chung một task khi chúng chạy cùng chu kỳ hoặc cùng sự kiện, có yêu cầu thời gian tương đương và làm việc trên cùng dữ liệu.
+
+Trong data logger:
+- Đọc cảm biến và tính trung bình: cùng nhịp 1 s, cùng dữ liệu nên gộp vào task `Sensor`.
+- Vẽ LCD và đọc nút bấm: đều là giao diện, cùng thao tác trên trạng thái màn hình nên gộp vào task `UI`.
+
+**Tách những việc có thể làm trễ nhau**
+
+Hai công việc nên tách khi việc này có thể làm việc kia trễ quá yêu cầu. Ghi SD và gửi Wi-Fi đều chậm và không gấp nhưng nếu gộp thì khi Wi-Fi treo 5 s, việc ghi log cũng dừng 5 s. Nếu chấp nhận được thì có thể gộp để tiết kiệm RAM. Ở đây ta tách ra.
+
+### Kết quả
+
+| Công việc | Thành | Loại | Lý do |
+|-----------|-------|------|-------|
+| 1. ADC + RMS | Task `Acq` | Event-driven | Chờ ngắt DMA, yêu cầu thời gian chặt nhất (50 ms) |
+| 2 + 3. Cảm biến + tính trung bình | Task `Sensor` | Periodic | Cùng nhịp, cùng dữ liệu. Phần tính toán chỉ là hàm |
+| 4. LCD + nút bấm | Task `UI` | Event-driven | Một event loop quản lý toàn bộ giao diện |
+| 5. Ghi SD | Task `Storage` | Event-driven | Chạy lâu, task duy nhất dùng thẻ SD |
+| 6. Wi-Fi | Task `Net` | Event-driven | Chờ nhiều giây, task duy nhất dùng module Wi-Fi |
+| 7. LED | Software timer | | Ngắn, định kỳ, không chờ gì |
+| 8. Watchdog | Task `Monitor` | Periodic | Giám sát các task khác |
+
+Từ 8 công việc còn 6 task. Luồng dữ liệu giữa chúng:
+
+```
+  Ngắt DMA ADC --notify--> [Acq     P5] --+
+                                          |  bản ghi log (queue)
+  Mỗi 1 s ---------------> [Sensor  P3] --+-----------------+
+                                                            |
+  Ngắt nút bấm --queue---> [UI      P4] --> LCD             v
+                                                      [Storage P2] --> Thẻ SD
+                                                            |
+                                                            |  dữ liệu gửi đi (queue)
+                                                            v
+                                                      [Net     P1] --> Module Wi-Fi
+
+  Mỗi task --heartbeat---> [Monitor P6] --> Watchdog
+```
+
+`UI` hiển thị giá trị đo mới nhất do `Acq` và `Sensor` cập nhật. `Acq` và `Sensor` gửi bản ghi cho `Storage`, `Storage` ghi thẻ SD rồi chuyển dữ liệu cho `Net` gửi lên server.
+
+### Priority
+
+**Nguyên tắc: yêu cầu thời gian càng gắt thì priority càng cao**
+
+Với mỗi task, xác định deadline: khoảng thời gian tối đa từ lúc có sự kiện tới lúc phải xử lý xong. Task có deadline ngắn hơn được priority cao hơn. Để tìm deadline, hỏi: task này trễ bao lâu thì bắt đầu có hậu quả và hậu quả là gì?
+
+| Task | Deadline | Hậu quả | Priority |
+|------|----------|-----------------|----------|
+| `Acq` | 50 ms | DMA ghi đè, mất dữ liệu rung | 5 |
+| `UI` | 200 ms | Màn hình đơ, nhấn nút không phản hồi | 4 |
+| `Sensor` | 1 s | Giá trị nhiệt độ cập nhật trễ | 3 |
+| `Storage` | 10 s | Log ghi trễ (queue đủ dài thì không mất) | 2 |
+| `Net` | 60 s | Server nhận dữ liệu trễ | 1 |
+
+`Monitor` được nói riêng ở phần watchdog.
+
+Để ý `UI` có priority cao hơn `Sensor` dù cảm biến nghe có vẻ quan trọng hơn màn hình. Lý do: `Sensor` có tới 1 s để xong việc, `UI` chen vào 30 ms thì `Sensor` vẫn kịp. Ngược lại, nếu `Sensor` cao hơn và lần đọc I2C bị kẹt 300 ms, màn hình sẽ đơ suốt 300 ms đó.
+
+Mức độ nghiêm trọng của hậu quả chỉ dùng để xếp hai task có deadline gần bằng nhau: task nào trễ thì hậu quả nặng hơn được xếp cao hơn.
+
+:::warning Lưu ý
+Priority cao không có nghĩa là chạy nhiều hơn. `Acq` có priority cao nhưng phần lớn thời gian nó ngủ chờ DMA: mỗi 50 ms thức dậy, tính RMS trong khoảng 2 ms, rồi ngủ tiếp. Priority cao chỉ đảm bảo khi nó cần chạy thì được chạy ngay.
+
+Vì vậy task có priority cao phải chạy ngắn và phải biết ngủ. Một task priority cao chạy lâu sẽ làm trễ mọi task bên dưới.
+:::
+
+**Task xử lý tiếp cho ngắt**
+
+Cách làm phổ biến: ISR chỉ làm phần tối thiểu rồi đánh thức một task để xử lý tiếp. `Acq` là task như vậy:
+
+```c
+void DMA2_Stream0_IRQHandler(void)
+{
+    BaseType_t xWoken = pdFALSE;
+
+    if (dma_half_transfer_flag()) {
+        dma_clear_half_flag();
+        s_ready_half = 0;          /* nửa đầu buffer đã đầy */
+    } else {
+        dma_clear_full_flag();
+        s_ready_half = 1;          /* nửa sau buffer đã đầy */
+    }
+
+    vTaskNotifyGiveFromISR(xAcqTask, &xWoken);
+
+    /* Nếu Acq có priority cao hơn task đang chạy, chuyển sang Acq ngay khi thoát ISR */
+    portYIELD_FROM_ISR(xWoken);
+}
+```
+
+Nhờ `portYIELD_FROM_ISR`, khi ISR kết thúc CPU chuyển thẳng sang `Acq` thay vì quay lại task đang bị ngắt.
+
+**Một số quy tắc khác**
+
+- Dùng ít mức priority. Đặt `configMAX_PRIORITIES` vừa đủ (ví dụ 8) và chừa vài mức trống để thêm task sau này.
+- Các task cùng priority chạy xoay vòng (nếu `configUSE_TIME_SLICING` bằng 1). Phù hợp cho các task nền có tính chất giống nhau.
+- Daemon task của software timer cũng có priority, đặt bằng `configTIMER_TASK_PRIORITY`. Quá thấp thì callback timer bị trễ, quá cao thì callback chen vào các task quan trọng. Thường đặt ở mức giữa.
+- Không dùng priority thay cho đồng bộ. Lập luận "task A priority cao hơn B nên B không thể chen vào giữa A" sẽ sai ngay khi A gọi một hàm có thể block, và sai hoàn toàn trên MCU đa core.
+
+:::warning Lưu ý
+Nếu hệ thống chạy sai mà "tăng priority của task X thì hết lỗi", gần như chắc chắn lỗi đồng bộ chỉ đang bị che đi chứ chưa được sửa. Lỗi sẽ quay lại khi thêm task mới hoặc khi tải thay đổi.
+:::
+
+**Kiểm tra tải CPU**
+
+Sau khi gán priority, ước lượng xem CPU có đủ sức không: với mỗi task, lấy thời gian chạy lâu nhất chia cho chu kỳ.
+
+| Task | Thời gian chạy lâu nhất | Chu kỳ | Tải |
+|------|------------------------|--------|-----|
+| `Acq` | 2 ms | 50 ms | 4 % |
+| `UI` | 30 ms | 200 ms | 15 % |
+| `Sensor` | 5 ms | 1000 ms | 0.5 % |
+| **Tổng** | | | **19.5 %** |
+
+Quy tắc kinh nghiệm: giữ tổng tải của các task có yêu cầu thời gian dưới khoảng 60-70 % thì task nào cũng kịp deadline với cách gán priority như trên. Data logger mới dùng 19.5 % nên còn dư nhiều.
+
+Thời gian chạy có thể đo bằng cách bật một chân GPIO ở đầu phần xử lý, tắt ở cuối, rồi đo độ rộng xung bằng logic analyzer.
+
+### Task giám sát và watchdog
+
+Một lỗi hay gặp là nuôi watchdog trong một task bất kỳ hoặc trong idle hook. Khi đó, nếu `Storage` bị treo (ví dụ kẹt khi ghi thẻ SD) nhưng task nuôi watchdog vẫn chạy bình thường, watchdog không bao giờ reset hệ thống.
+
+Cách làm đúng: mỗi task định kỳ báo heartbeat, task `Monitor` chỉ nuôi watchdog khi tất cả task đều đã báo.
+
+```c
+#define HB_ACQ      (1u << 0)
+#define HB_UI       (1u << 1)
+#define HB_SENSOR   (1u << 2)
+#define HB_STORAGE  (1u << 3)
+#define HB_NET      (1u << 4)
+#define HB_ALL      (HB_ACQ | HB_UI | HB_SENSOR | HB_STORAGE | HB_NET)
+
+static EventGroupHandle_t xHeartbeat;
+
+/* Mỗi task gọi hàm này sau mỗi vòng lặp */
+void heartbeat(EventBits_t bit)
+{
+    xEventGroupSetBits(xHeartbeat, bit);
+}
+
+static void vMonitorTask(void *pvParameters)
+{
+    for (;;)
+    {
+        /* Chờ tối đa 10 s cho tới khi đủ tất cả bit, xóa bit khi trả về */
+        EventBits_t bits = xEventGroupWaitBits(xHeartbeat, HB_ALL,
+                                               pdTRUE,   /* xóa bit khi trả về */
+                                               pdTRUE,   /* chờ đủ tất cả bit */
+                                               pdMS_TO_TICKS(10000));
+        if ((bits & HB_ALL) == HB_ALL) {
+            iwdg_refresh();       /* mọi task đều còn sống */
+        }
+        /* Thiếu bit: không nuôi watchdog, hệ thống sẽ bị reset */
+    }
+}
+```
+
+Task chờ dữ liệu thưa (như `Net`, 60 s mới có dữ liệu một lần) phải chờ với timeout ngắn hơn để vẫn quay vòng và báo heartbeat đều đặn:
+
+```c
+for (;;)
+{
+    if (xQueueReceive(xNetQueue, &item, pdMS_TO_TICKS(1000)) == pdTRUE) {
+        net_send(&item);
+    }
+    heartbeat(HB_NET);   /* có dữ liệu hay không vẫn báo */
+}
+```
+
+Thời gian chờ của `Monitor` (10 s) phải dài hơn khoảng cách giữa hai lần báo của mọi task, và thời gian timeout của watchdog phần cứng phải dài hơn thời gian chờ của `Monitor`.
 
 ### Stack size
 
-Trên ESP-IDF, stack mặc định cho task thường cần ít nhất 2048 bytes. Nhưng thực tế phụ thuộc vào function call depth và local variables. Cách tiếp cận thực tế: bắt đầu rộng rãi (4096-8192), dùng `uxTaskGetStackHighWaterMark()` để đo thực tế trong runtime, rồi thu nhỏ lại với margin an toàn khoảng 20-30%.
+Mỗi task có stack riêng với kích thước cố định khi tạo. Stack quá nhỏ thì tràn, ghi đè vùng nhớ khác và gây lỗi ngẫu nhiên rất khó tìm. Stack quá lớn thì lãng phí RAM.
+
+Kích thước cần dùng phụ thuộc vào độ sâu lời gọi hàm và biến cục bộ, nên khó tính trước. Cách làm thực tế:
+
+1. Bắt đầu rộng rãi, ví dụ 4096-8192 byte cho task gọi thư viện lớn, 1024-2048 byte cho task đơn giản.
+2. Đo khi chạy bằng `uxTaskGetStackHighWaterMark()`. Hàm này trả về phần stack chưa từng được dùng tới kể từ khi task chạy. Giá trị càng nhỏ thì càng gần tràn.
+3. Thu nhỏ lại, chừa khoảng 20-30 % dự phòng.
+
+```c
+/* Cần INCLUDE_uxTaskGetStackHighWaterMark = 1 trong FreeRTOSConfig.h */
+void stack_report(void)
+{
+    TaskHandle_t tasks[] = { xAcqTask, xUiTask, xSensorTask,
+                             xStorageTask, xNetTask, xMonitorTask };
+
+    for (size_t i = 0; i < sizeof(tasks) / sizeof(tasks[0]); i++) {
+        printf("%-8s còn trống: %u word\r\n",
+               pcTaskGetName(tasks[i]),
+               (unsigned)uxTaskGetStackHighWaterMark(tasks[i]));
+    }
+}
+```
+
+Một số lưu ý:
+- Đo sau khi đã chạy qua mọi nhánh code, nhất là nhánh xử lý lỗi (thẻ SD lỗi, mất Wi-Fi). Đây thường là nhánh dùng nhiều stack nhất nhưng ít được chạy nhất khi test.
+- Tránh khai báo mảng lớn làm biến cục bộ (`uint8_t buf[2048]` trong hàm). Dùng biến `static` hoặc buffer cấp phát một lần.
+- `printf`, `sprintf` (đặc biệt với `%f`) có thể dùng tới 1-2 KB stack.
+- Trên FreeRTOS gốc, kích thước stack trong `xTaskCreate` và giá trị trả về của `uxTaskGetStackHighWaterMark` tính theo word (4 byte trên Cortex-M). Trên ESP-IDF, cả hai tính theo byte. Đây là nhầm lẫn rất hay gặp khi chuyển code giữa hai nền tảng.
+- Bật `configCHECK_FOR_STACK_OVERFLOW` bằng 2 trong giai đoạn phát triển.
+
+### Checklist khi tạo một task mới
+
+1. Công việc này có phải chờ gì không? Nếu không, có thể chỉ là một hàm hoặc một software timer không?
+2. Nó là event-driven, periodic hay continuous?
+3. Deadline là bao nhiêu? Có khác hẳn các task hiện có không?
+4. Có task nào cùng nhịp, cùng dữ liệu để gộp vào không?
+5. Nó chờ ở đâu? Có đúng một chỗ chờ ở đầu vòng lặp không?
+6. Nó dùng chung biến hoặc thiết bị nào với task khác không?
+7. Priority theo deadline là bao nhiêu? Tổng tải CPU sau khi thêm còn an toàn không?
+8. Đã đo stack qua mọi nhánh code chưa?
+9. Nó có báo heartbeat cho task giám sát không?
 
 ## Tham khảo
 
 https://rtos.100ask.net/zh/FreeRTOS/simulator/chapter3.html
 
 https://www.laptrinhdientu.com/2021/09/Core11.html
+
+https://github.com/FreeRTOS/FreeRTOS-Kernel-Book

@@ -42,5 +42,59 @@
     "description": "Struct có phần dữ liệu dài thay đổi trong một lần cấp phát.",
     "image": "img/c.png",
     "tags": ["c", "memory"]
+  },
+
+  "06-special-memory-sections": {
+    "title": "Đặt code và dữ liệu vào vùng nhớ đặc biệt",
+    "date": "05-12-2026",
+    "author": "Peizzon",
+    "description": "Đặt code và dữ liệu vào vùng nhớ đặc biệt.",
+    "image": "img/c.png",
+    "tags": ["c", "linker", "stm32", "memory"]
+  },
+
+  "07-advanced-macros": {
+    "title": "Macro nâng cao",
+    "date": "05-12-2026",
+    "author": "Peizzon",
+    "description": "IS_ENABLED thay cho #ifdef, đếm đối số để giả lập tham số mặc định, compound literal và bảng tra theo chỉ số.",
+    "image": "img/c.png",
+    "tags": ["c", "preprocessor"]
+  },
+
+  "08-error-handling": {
+    "title": "Xử lý lỗi kiểu kernel",
+    "date": "05-12-2026",
+    "author": "Peizzon",
+    "description": "Xử lý lỗi kiểu kernel.",
+    "image": "img/c.png",
+    "tags": ["c", "linux"]
+  },
+
+  "09-protothreads": {
+    "title": "Protothread",
+    "date": "05-12-2026",
+    "author": "Peizzon",
+    "description": "Viết code chờ tuần tự mà không chặn, không cần RTOS, dựa trên mẹo switch-case.",
+    "image": "img/c.png",
+    "tags": ["c", "stm32"]
+  },
+
+  "10-fixed-point": {
+    "title": "Số fixed-point",
+    "date": "05-12-2026",
+    "author": "Peizzon",
+    "description": "Tính toán số thực bằng số nguyên trên Cortex-M không có FPU.",
+    "image": "img/c.png",
+    "tags": ["c", "stm32", "math"]
+  },
+
+  "11-hardfault-analysis": {
+    "title": "Phân tích HardFault",
+    "date": "05-12-2026",
+    "author": "Peizzon",
+    "description": "Tìm dòng code và nguyên nhân gây HardFault từ stack frame và các thanh ghi lỗi của Cortex-M.",
+    "image": "img/c.png",
+    "tags": ["c", "stm32", "debug"]
   }
 }

@@ -231,7 +231,7 @@ lm75_t board_temp
 
 Chuẩn C11 đảm bảo không có padding trước thành viên đầu tiên và con trỏ tới một struct sau khi ép kiểu sẽ trỏ đúng vào thành viên đầu tiên của nó. Nghĩa là địa chỉ của `board_temp` và địa chỉ của `board_temp.base` là một. Mọi hàm viết cho `sensor_t` đều dùng được cho `lm75_t` và `ntc_t`.
 
-### Constructor của lớp con gọi constructor của lớp cha
+### 3.1. Constructor của lớp con gọi constructor của lớp cha
 
 ```c
 // sensor.c
@@ -261,7 +261,7 @@ void ntc_init(ntc_t *self, const char *name, I2C_HandleTypeDef *hi2c, float beta
 
 Đây chính là việc C++ tự làm khi constructor lớp con chạy: gọi constructor lớp cha trước rồi mới khởi tạo phần của mình.
 
-### Upcast
+### 3.2. Upcast
 
 ```c
 static lm75_t board_temp;
@@ -278,7 +278,7 @@ sensor_print_stats((sensor_t *)&board_temp);   // cách 2: ép kiểu, kết qu�
 
 Nên ưu tiên cách 1. Nếu sau này ai đó đổi tên hoặc bỏ trường `base`, cách 1 sẽ báo lỗi biên dịch ngay còn cách 2 vẫn biên dịch êm và chạy sai.
 
-### Downcast
+### 3.3. Downcast
 
 Chiều ngược lại xảy ra khi một hàm chỉ nhận `sensor_t *` nhưng cần truy cập phần riêng:
 
@@ -291,7 +291,7 @@ void lm75_set_alarm(sensor_t *s, float limit)
 
 Compiler không thể kiểm tra phép ép kiểu này. Nếu truyền vào `&motor_temp.base`, hàm sẽ đọc `hi2c` từ vùng nhớ của `ntc_t` và gửi I2C với một handle rác. Vì vậy downcast chỉ nên xảy ra ở nơi chắc chắn biết kiểu thật của đối tượng. Bài sau sẽ cho thấy vtable giải quyết việc này gọn gàng: hàm `lm75_xxx` chỉ được gọi qua bảng hàm của LM75 nên đối tượng truyền vào luôn là `lm75_t`.
 
-### Kế thừa nhiều tầng
+### 3.4. Kế thừa nhiều tầng
 
 Một biến thể LM75 có thêm chân báo động OS nối vào ngắt ngoài vẫn là một `lm75_t` nên ta lại nhúng tiếp:
 
@@ -308,7 +308,7 @@ sensor_print_stats(&cpu_temp.base.base);   // đi ngược hai tầng
 
 Vì mỗi tầng đều đặt cha ở đầu nên địa chỉ của `cpu_temp`, `cpu_temp.base` và `cpu_temp.base.base` trùng nhau.
 
-## container_of
+## 4. container_of
 
 Quy tắc cha phải ở đầu chỉ áp dụng được cho một cha duy nhất. Thực tế, một đối tượng thường cần kế thừa nhiều thứ cùng lúc. Ví dụ ta muốn quản lý mọi cảm biến trong một danh sách liên kết nên mỗi `sensor_t` cần thêm một nút danh sách:
 

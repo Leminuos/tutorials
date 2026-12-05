@@ -1,4 +1,4 @@
-Software timer có thể được ví như một "đồng hồ báo thức" trong hệ thống phần mềm.
+Software timer có thể được ví như một đồng hồ báo thức trong hệ thống phần mềm.
 
 Trong đời sống hằng ngày, ta có thể đặt báo thức để:
 - Sau 30 phút thì thức dậy làm việc

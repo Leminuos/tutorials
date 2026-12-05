@@ -1,6 +1,6 @@
 ## Atomic operation
 
-Như đã nói trong bài [Đồng bộ hoá và mutual exclusion](#/docs/embedded/freertos/dong-bo-hoa-va-mutual-exclusion), khi hai hoặc nhiều task cùng sử dụng biến toàn cục mà không có cơ chế critical section thì rất dễ xảy ra race condition.
+Như đã nói trong bài [Tài nguyên dùng chung và mutual exclusion](#/docs/embedded/freertos/shared-resources), khi hai hoặc nhiều task cùng sử dụng biến toàn cục mà không có cơ chế critical section thì rất dễ xảy ra race condition.
 
 Tuy nhiên, đây là đối với hệ thống đơn core, việc disable interrupt trước khi vào critical section và enable interrupt khi thoát critical section là điều khả thi. Nhưng đối với hệ thống đa core thì khác, việc thực hiện disable interrupt hay enable interrupt sẽ chỉ ảnh hướng đến core hiện tại, các core khác sẽ không bị ảnh hưởng vì mỗi core là một thực thể độc lập.
 

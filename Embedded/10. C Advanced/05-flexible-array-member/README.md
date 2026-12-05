@@ -2,7 +2,7 @@ Dữ liệu trong hệ thống nhúng rất hay có dạng header cố định +
 
 C99 có sẵn câu trả lời: **flexible array member** (FAM), một mảng không khai báo kích thước đặt ở cuối struct.
 
-## Hai cách làm quen thuộc và nhược điểm
+## 1. Hai cách làm quen thuộc và nhược điểm
 
 **Cách 1: mảng kích thước tối đa**
 
@@ -33,7 +33,7 @@ msg->data = malloc(len);
 
 Tiết kiệm bộ nhớ nhưng mỗi tin nhắn cần hai lần cấp phát và hai lần giải phóng. Header và dữ liệu nằm ở hai nơi khác nhau nên không thể gửi cả tin nhắn bằng một lần `memcpy`, một lần DMA hay một lời gọi `HAL_UART_Transmit`. Ngoài ra con trỏ `data` tốn thêm 4 byte mỗi tin nhắn.
 
-## Flexible array member
+## 2. Flexible array member
 
 ```c
 typedef struct {
@@ -83,7 +83,7 @@ sample_batch_t *b = malloc(sizeof(*b) + n * sizeof(b->samples[0]));
 
 Viết `sizeof(b->samples[0])` thay vì `sizeof(int16_t)` để công thức vẫn đúng nếu sau này đổi kiểu mẫu sang `int32_t`.
 
-## Ví dụ STM32 + FreeRTOS: truyền mẻ dữ liệu dài thay đổi qua queue
+## 3. Ví dụ STM32 + FreeRTOS: truyền mẻ dữ liệu dài thay đổi qua queue
 
 Task lấy mẫu thu được số mẫu khác nhau mỗi lần, cần gửi sang task xử lý. Queue của FreeRTOS sao chép từng phần tử theo kích thước cố định nên thay vì đưa cả dữ liệu vào queue, ta cấp phát một `sample_batch_t` có FAM rồi chỉ gửi con trỏ qua queue:
 
@@ -138,7 +138,7 @@ void processor_task(void *arg)
 
 Mỗi mẻ chỉ một lần `pvPortMalloc` và một lần `vPortFree`, chiếm đúng số byte cần thiết. Queue chỉ chứa 8 con trỏ (32 byte) thay vì 8 mẻ kích thước tối đa (hơn 8 KB).
 
-## Ví dụ STM32: dựng frame UART không cần malloc
+## 4. Ví dụ STM32: dựng frame UART không cần malloc
 
 Giao thức UART đơn giản: byte đầu `0xAA`, mã lệnh, độ dài, payload, cuối cùng là 1 byte checksum.
 
@@ -207,7 +207,7 @@ void protocol_on_rx(const uint8_t *buf, size_t n)
 
 Struct dùng `packed` nên không có byte đệm và vì mọi trường đều là `uint8_t` nên việc ép `buf` sang `const frame_t *` không gặp vấn đề căn lề. Nếu header có trường nhiều byte (`uint16_t`, `uint32_t`), hãy cẩn thận với endianness giữa hai đầu.
 
-## sizeof hay offsetof?
+## 5. sizeof hay offsetof?
 
 Trong struct có FAM, `sizeof` có thể lớn hơn vị trí bắt đầu của FAM do compiler thêm byte đệm ở cuối để struct có căn lề đúng:
 
@@ -228,7 +228,7 @@ printf("%zu %zu\n", sizeof(pkt_t), offsetof(pkt_t, data));   // in ra: 8 5
 
 Struct `packed` không có byte đệm nên hai giá trị luôn bằng nhau như ví dụ `frame_t` ở trên.
 
-## FAM khác gì data[0] và data[1]
+## 6. FAM khác gì data[0] và data[1]
 
 Trước C99, người ta dùng một mẹo gọi là struct hack: khai báo mảng 1 phần tử ở cuối rồi cố tình truy cập vượt ra ngoài.
 

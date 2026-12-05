@@ -2,7 +2,7 @@ Trong một firmware có shell qua UART, mỗi lần thêm một lệnh mới ta
 
 Bài này trình bày một kỹ thuật được dùng trong Linux kernel, Zephyr, U-Boot: mỗi module tự đăng ký handler của mình vào một section riêng, linker gom tất cả lại thành một mảng liên tục và code chung chỉ việc duyệt mảng đó. Thêm module thì không phải sửa file chung, bỏ module khỏi build thì handler của nó tự biến mất. Sau đó ta mở rộng sang chạy hàm khởi tạo theo level, và cuối cùng là cơ chế `constructor`/`destructor` của GCC, vốn dùng đúng kỹ thuật này để chạy code trước và sau `main()`.
 
-## Vấn đề
+## 1. Vấn đề
 
 ```c
 // shell.c
@@ -22,7 +22,7 @@ static const shell_cmd_t commands[] = {
 
 `shell.c` phụ thuộc vào mọi module. Muốn build một biến thể không có motor thì phải thêm `#ifdef` vào cả `shell.c`. Nhiều người cùng thêm lệnh thì cùng sửa một file, dễ xung đột khi merge.
 
-## Ý tưởng: để linker xây bảng
+## 2. Ý tưởng: để linker xây bảng
 
 Khi linker gộp các file object, những input section cùng tên từ nhiều file sẽ được đặt nối tiếp nhau trong cùng một output section. Nếu mỗi module đặt một biến `shell_cmd_t` vào section tên `.shell_cmd`, linker sẽ xếp chúng sát nhau thành một mảng. Ta chỉ cần đánh dấu địa chỉ đầu và cuối của mảng đó:
 
@@ -43,7 +43,7 @@ firmware.elf   +--------------------------------------------------+
 
 Toàn bộ quá trình cần ba bước: đặt biến vào section, khai báo section trong linker script và duyệt mảng.
 
-## Bước 1: đặt biến vào section riêng
+## 3. Bước 1: đặt biến vào section riêng
 
 GCC cho phép chọn section cho một biến bằng `__attribute__((section("tên")))`. Ta bọc vào một macro để mỗi module đăng ký lệnh chỉ bằng một dòng:
 
@@ -70,7 +70,7 @@ Macro dùng `##` để sinh tên biến không trùng (`shell_cmd_led`, `shell_c
 - **`used`**: biến là `static` và không có code nào tham chiếu tới nó theo tên. Thiếu `used`, compiler coi nó là biến thừa và xóa luôn khi bật tối ưu.
 - **`aligned(4)`**: cố định căn lề của mỗi phần tử. Lý do được giải thích ở phần lỗi thường gặp.
 
-## Bước 2: khai báo section trong linker script
+## 4. Bước 2: khai báo section trong linker script
 
 Mở file linker script của dự án và thêm một output section mới, ví dụ ngay sau `.rodata`:
 
@@ -93,7 +93,7 @@ Mở file linker script của dự án và thêm một output section mới, ví
 - `KEEP(...)` là bắt buộc. STM32CubeIDE mặc định build với `-ffunction-sections -fdata-sections` và link với `--gc-sections`: linker xóa mọi section không được ai tham chiếu. Các biến lệnh không được ai tham chiếu theo tên, nên thiếu `KEEP` thì linker xóa sạch và mảng rỗng mà không có lỗi nào.
 - Đặt vào `>FLASH` vì bảng là hằng số, không tốn RAM.
 
-## Bước 3: duyệt mảng
+## 5. Bước 3: duyệt mảng
 
 Trong C, hai symbol từ linker script được khai báo như hai mảng `extern`. Địa chỉ của chúng chính là đầu và cuối bảng:
 
@@ -148,7 +148,7 @@ static int cmd_help(int argc, char *argv[])
 SHELL_CMD(help, cmd_help, "List all commands");
 ```
 
-## Ví dụ: shell UART trên STM32
+## 6. Ví dụ: shell UART trên STM32
 
 Giờ mỗi module tự đăng ký lệnh của mình, `shell.c` không cần include gì thêm:
 
@@ -217,7 +217,7 @@ Thứ tự trong cùng một section phụ thuộc vào thứ tự các file obj
 Nếu tên section là một tên C hợp lệ (không có dấu chấm ở đầu, ví dụ `shell_cmd`), GNU ld tự tạo hai symbol `__start_shell_cmd` và `__stop_shell_cmd` cho nó và mặc định không xóa section này khi `--gc-sections` nếu hai symbol đó được tham chiếu. Cách này rất tiện với chương trình Linux userspace. Trên vi điều khiển vẫn nên khai báo rõ trong linker script để chắc chắn section nằm trong FLASH, đúng vị trí mong muốn.
 :::
 
-## Mở rộng: chạy hàm khởi tạo theo level
+## 7. Mở rộng: chạy hàm khởi tạo theo level
 
 Áp dụng cùng kỹ thuật cho hàm khởi tạo, ta có thể để mỗi module tự đăng ký hàm init. Nhưng thứ tự khởi tạo lại quan trọng: shell cần UART đã sẵn sàng, cảm biến cần I2C đã được cấu hình. Giải pháp là chia thành các level, mỗi level là một section riêng và để linker sắp xếp chúng theo tên.
 
@@ -332,7 +332,7 @@ int main(void)
 `SORT` so sánh tên theo kiểu chuỗi, nên `.app_init.10` đứng trước `.app_init.2`. Nếu cần nhiều level, đặt số có cùng độ dài: `01`, `02`, ..., `10`. Hoặc thêm độ ưu tiên trong level như Zephyr: `.app_init.2_50`.
 :::
 
-## Constructor: chạy code trước main()
+## 8. Constructor: chạy code trước main()
 
 GCC có sẵn một phiên bản của kỹ thuật trên: thuộc tính `constructor` đánh dấu hàm sẽ tự động chạy trước `main()`, còn `destructor` đánh dấu hàm chạy sau khi `main()` trả về hoặc khi gọi `exit()`.
 
@@ -414,7 +414,7 @@ Vì vậy constructor trên vi điều khiển chỉ nên làm những việc th
 
 Ngoài ra, nếu dự án dùng file startup tự viết mà quên `bl __libc_init_array`, mọi constructor (kể cả constructor của đối tượng toàn cục C++) sẽ im lặng không chạy.
 
-## Destructor: chạy code sau main()
+## 9. Destructor: chạy code sau main()
 
 Destructor chạy khi `main()` trả về hoặc khi chương trình gọi `exit()`. Trên vi điều khiển, `main()` không bao giờ trả về nên destructor gần như vô dụng. Trên Linux, chúng hữu ích để dọn dẹp tự động:
 

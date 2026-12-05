@@ -1,16 +1,14 @@
-## Khái niệm
+## 1. Khái niệm
 
-Để hiểu khái niệm đồng bộ hóa và mutual exclusion thì ta có một ví dụ nhỏ: Giả sử một phòng trọ có hai bạn sinh viên A và B. Một buổi sáng sớm, hai người đều thực dậy và muốn đi vệ sinh. Tuy nhiên, A đến trước và "chiếm dụng" nhà vệ sinh. B đến sau một tí nên đánh lên giường ngủ tiếp. Khi A dùng xong nhà vệ sinh thì anh ta "đánh thức" B dậy, lúc này B đi vào sử dụng nhà vệ sinh. Trong quá trình này, cả A và B sử dụng nhà vệ sinh một cách độc lập và nhà vệ sinh được gọi là một nguồn tài nguyên dùng chung.
+Để hiểu khái niệm đồng bộ hóa và mutual exclusion thì ta có một ví dụ nhỏ: Giả sử một phòng trọ có hai bạn sinh viên A và B. Một buổi sáng sớm, hai người đều thực dậy và muốn đi vệ sinh. Tuy nhiên, A đến trước và chiếm dụng nhà vệ sinh. B đến sau một tí nên đánh lên giường ngủ tiếp. Khi A dùng xong nhà vệ sinh thì anh ta đánh thức B dậy, lúc này B đi vào sử dụng nhà vệ sinh. Trong quá trình này, cả A và B sử dụng nhà vệ sinh một cách độc lập và nhà vệ sinh được gọi là một nguồn tài nguyên dùng chung.
 
-Lúc này, việc B ngủ sau đó A gọi dậy sử dụng nhà vệ sinh được gọi là đồng bộ hoá. A đang sử dụng nhà vệ sinh nên B không thể sử dụng được nữa gọi là mutual exclusion.
-
--> Đồng bộ hoá và mutual exclusion có một quan hệ chặt chẽ với nhau.
+Lúc này, việc B ngủ sau đó A gọi dậy sử dụng nhà vệ sinh được gọi là đồng bộ hoá. A đang sử dụng nhà vệ sinh nên B không thể sử dụng được nữa gọi là mutual exclusion -> Đồng bộ hoá và mutual exclusion có một quan hệ chặt chẽ với nhau.
 
 Ví dụ khác, nếu có hai task A và B đều cần sử dụng cổng UART để in, thì cổng UART là một tài nguyên quan trọng. Nếu A và B sử dụng cổng UART đồng thời, thông tin được in ra sẽ là sự kết hợp giữa cả A và B, khiến việc phân biệt giữa chúng trở nên khó khăn. Do đó, khi sử dụng cổng UART, cần thực hiện theo trình tự sau: A sử dụng xong, sau đó B sử dụng; B sử dụng xong, sau đó A sử dụng.
 
 ![Mutual exclusion](img/mutual-exclusion.png)
 
-## Đồng bộ bằng biến toàn cục
+## 2. Đồng bộ bằng biến toàn cục
 
 Khi các task sử dụng chung một loại tài nguyên, ta cần phải đồng bộ giữa các task để không xảy ra xung đột. Để thực hiện điều này ta sẽ nghĩ đến cách tiếp cận đơn giản là sử dụng biến toàn cục. Đối với các chương trình đơn giản sử dụng polling thì điều này khả thi khi ta muốn giao tiếp giữa task và ISR. Nhưng với các chương trình sử dụng RTOS, khi có rất nhiều task cần truyền dữ liệu cho nhau thì cách làm này sẽ phát sinh rất nhiều vấn đề.
 
@@ -123,6 +121,51 @@ Tuy nhiên, sử dụng critical section cũng chỉ đảm bảo tính toàn v�
 - ...
 
 Những điều này là rất cần thiết cho một hệ thống RTOS ổn định => Do đó biến toàn cục dù kết hợp với critical section cũng không thể đáp ứng được.
+
+## 3. Phân loại tài nguyên dùng chung
+
+Ví dụ `g_sum` ở trên chỉ là một biến. Trong dự án thật, tài nguyên dùng chung đa dạng hơn nhiều và nhiều loại rất dễ bị bỏ sót.
+
+Một tài nguyên là dùng chung khi có từ hai ngữ cảnh thực thi trở lên truy cập nó. Ngữ cảnh thực thi không chỉ là task:
+- Các task khác nhau.
+- ISR.
+- Callback của software timer.
+- DMA: bộ điều khiển DMA đọc/ghi RAM song song với CPU.
+- Core khác trên MCU đa core.
+
+Một biến toàn cục chỉ được một task dùng thì không phải tài nguyên dùng chung. Ngược lại, biến `static` bên trong một hàm lại là tài nguyên dùng chung nếu hàm đó được gọi từ hai task.
+
+Theo bản chất, tài nguyên dùng chung chia thành vài loại.
+
+**Dữ liệu trong RAM**
+
+Biến toàn cục, biến `static`, struct cấu hình, buffer, danh sách liên kết.
+
+Ví dụ: struct cấu hình hệ thống được task giao diện ghi khi người dùng đổi cài đặt và được task đo đạc, task ghi log đọc.
+
+**Ngoại vi phần cứng**
+
+UART, SPI, I2C, ADC, flash, thẻ SD, LCD.
+
+Cần chú ý: bus là tài nguyên dùng chung kể cả khi các thiết bị trên bus khác nhau. Ví dụ cảm biến nhiệt độ và EEPROM cùng nằm trên I2C1, task A đọc cảm biến, task B ghi EEPROM. Hai driver khác nhau, hai thiết bị khác nhau nhưng cùng một bus. Nếu task B chen vào giữa một giao dịch của task A, cả hai giao dịch đều hỏng.
+
+**Thanh ghi dùng chung**
+
+Một thanh ghi chứa bit của nhiều chức năng khác nhau. Ví dụ điển hình là `GPIOx->ODR`, chứa trạng thái của cả 16 chân trong một port:
+
+```c
+/* Task A bật LED ở PA5 */
+GPIOA->ODR |= (1u << 5);
+
+/* ISR bật relay ở PA8 */
+GPIOA->ODR |= (1u << 8);
+```
+
+`|=` cũng là read-modify-write như `g_sum++`. Nếu ISR chen vào giữa lúc task A đã đọc ODR nhưng chưa ghi lại, task A sẽ ghi đè giá trị cũ và **xóa mất** bit PA8 mà ISR vừa bật.
+
+**Bộ nhớ dùng chung với DMA**
+
+DMA ghi vào buffer trong khi CPU có thể đang đọc chính buffer đó. Ví dụ ADC dùng DMA chế độ circular: nếu task xử lý chậm, DMA quay lại ghi đè phần dữ liệu task còn đang đọc dở. Cách giải quyết thường dùng là chia đôi buffer: DMA ghi nửa này thì task xử lý nửa kia.
 
 ## Tham khảo
 

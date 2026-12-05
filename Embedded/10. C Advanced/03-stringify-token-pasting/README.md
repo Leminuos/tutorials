@@ -1,6 +1,6 @@
 Preprocessor của C thường chỉ được dùng cho `#include`, `#define` và `#ifdef`. Nhưng nó còn hai toán tử ít được chú ý: `#` biến tham số macro thành chuỗi và `##` dán hai token thành một. Với hai toán tử này, macro không chỉ thay thế giá trị mà còn sinh ra tên biến, tên hàm, chuỗi ký tự. Đây là nền tảng của rất nhiều kỹ thuật trong code nhúng và trong Linux kernel: sinh getter/setter, bảng lệnh, bảng mã lỗi, tên ngoại vi... Bài này trình bày hai toán tử, quy tắc mở rộng hay gây nhầm lẫn, rồi tới các trick dùng trong dự án thật.
 
-## Toán tử #
+## 1. Toán tử #
 
 Đặt `#` trước tên tham số trong thân macro, preprocessor sẽ thay nó bằng một chuỗi chứa nguyên văn đối số được truyền vào:
 
@@ -23,7 +23,7 @@ PRINT_INT(adc_raw);               // in ra: adc_raw = 2048
 PRINT_INT(adc_raw * 3300 / 4095); // in ra: adc_raw * 3300 / 4095 = 1650
 ```
 
-## Toán tử ##
+## 2. Toán tử ##
 
 `##` đặt giữa hai token trong thân macro sẽ dán chúng thành một token mới. Token ở đây là đơn vị nhỏ nhất compiler nhìn thấy: tên, số, toán tử.
 
@@ -41,7 +41,7 @@ Kết quả dán phải là một token hợp lệ. Dán `x` với `+` thành `x
 error: pasting "x" and "+" does not give a valid preprocessing token
 ```
 
-## Quy tắc quan trọng
+## 3. Quy tắc quan trọng
 
 Bình thường, trước khi thay vào thân macro, mọi đối số đều được mở rộng hết các macro bên trong. Nhưng có một ngoại lệ: đối số đứng ngay cạnh `#` hoặc `##` được dùng nguyên văn, không mở rộng.
 
@@ -76,7 +76,7 @@ Quy tắc dễ nhớ: muốn chuỗi hóa hoặc dán giá trị của một mac
 Khi macro phức tạp chạy không như ý, chạy `gcc -E file.c` (hoặc `arm-none-eabi-gcc -E`) để xem file sau preprocessor. Đây là cách nhanh nhất để thấy macro thực sự sinh ra code gì.
 :::
 
-## Trick 1: assert in ra biểu thức bị lỗi
+## 4. Trick 1: assert in ra biểu thức bị lỗi
 
 STM32 HAL có `assert_param(expr)`, khi sai sẽ gọi `assert_failed(file, line)`. Ta biết file và dòng nhưng phải mở code ra mới biết điều kiện nào sai. Dùng `#` để đưa luôn biểu thức vào thông báo:
 
@@ -103,7 +103,7 @@ ASSERT(len <= sizeof(tx_buf));
 Macro có nhiều câu lệnh phải bọc trong `do { ... } while (0)` để dùng an toàn sau `if` không có ngoặc nhọn. Nếu chỉ dùng `{ ... }`, dấu `;` sau lời gọi macro sẽ làm `else` phía sau bị lỗi cú pháp.
 :::
 
-## Trick 2: macro log với tên module và ##__VA_ARGS__
+## 5. Trick 2: macro log với tên module và ##__VA_ARGS__
 
 ```c
 #define LOG_I(fmt, ...)   printf("[I][%s] " fmt "\r\n", LOG_TAG, ##__VA_ARGS__)
@@ -121,7 +121,7 @@ LOG_E("overcurrent %d mA", current); // [E][motor:52] overcurrent 1250 mA
 
 Ở đây `##` có một vai trò đặc biệt: khi không có đối số biến đổi nào thì `, ##__VA_ARGS__` nuốt luôn dấu phẩy phía trước. Thiếu `##` thì lời gọi `LOG_I("started")` mở rộng thành `printf("...", LOG_TAG, )` và báo lỗi cú pháp.
 
-## Trick 3: sinh hàm điều khiển GPIO
+## 6. Trick 3: sinh hàm điều khiển GPIO
 
 Thay vì viết đi viết lại `HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, ...)`, ta sinh ra một bộ hàm có tên rõ nghĩa cho từng chân:
 
@@ -156,7 +156,7 @@ if (!button_is_high()) {
 
 Code ứng dụng không còn chứa tên port/pin. Khi làm board mới với LED nằm ở chân khác, chỉ sửa đúng một dòng trong `board.h`.
 
-## Trick 4: ghép tên ngoại vi STM32
+## 7. Trick 4: ghép tên ngoại vi STM32
 
 Tên macro trong STM32 HAL rất có quy luật: `GPIOA`, `GPIO_PIN_5`, `__HAL_RCC_GPIOA_CLK_ENABLE()`, `USART2`, `USART2_IRQn`, `USART2_IRQHandler`... Ta có thể khai báo board chỉ bằng chữ cái port và số chân rồi để macro ghép ra các tên còn lại:
 
@@ -187,7 +187,7 @@ HAL_GPIO_TogglePin(PORT_OF(LED_PORT), PIN_OF(LED_PIN));  // -> HAL_GPIO_TogglePi
 
 Cách tương tự áp dụng cho UART: từ một `#define DEBUG_UART 2` có thể sinh ra `USART2`, `USART2_IRQn` và cả tên hàm ngắt `USART2_IRQHandler` nên đổi UART debug chỉ cần sửa một con số.
 
-## Trick 5: sinh cặp getter/setter
+## 8. Trick 5: sinh cặp getter/setter
 
 Một module cấu hình thường giữ các tham số trong một struct và muốn các chỗ khác chỉ có thể truy cập qua thông qua hàm getter/setter. Viết tay mỗi tham số một cặp hàm rất nhàm chán. Ta dùng `##` để sinh:
 
@@ -233,7 +233,7 @@ DECLARE_ACCESSOR(int16_t,  temp_limit)
 
 Đã gọn hơn nhiều nhưng danh sách tham số vẫn bị lặp ở ba nơi: trong struct, trong `config.c` và trong `config.h`. Thêm một tham số mới mà quên một nơi là lỗi. Trick tiếp theo giải quyết triệt để vấn đề này.
 
-## Trick 6: X-macro, một danh sách sinh ra mọi thứ
+## 9. Trick 6: X-macro, một danh sách sinh ra mọi thứ
 
 Ý tưởng của X-macro: viết danh sách dữ liệu một lần duy nhất dưới dạng một macro nhận vào một macro khác. Mỗi lần cần sinh code, ta định nghĩa một `X` khác nhau rồi chạy danh sách với nó.
 
