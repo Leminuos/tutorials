@@ -1,4 +1,6 @@
-## 1. Vấn đề
+## 1. Linux Device Model là gì
+
+### 1.1. Vấn đề
 
 Trên MCU không có khái niệm quản lý thiết bị. Ta biết chip nào nối vào đâu ngay lúc viết code và gọi thẳng hàm của nó.
 
@@ -8,7 +10,90 @@ Linux thì khác: một hệ thống có thể có hàng trăm thiết bị nằ
 2. **Thiết bị này do driver nào điều khiển?** Driver có thể được build-in hoặc là module chỉ load khi cần.
 3. **Làm sao cho user space biết?** Node trong `/dev` phải được tạo, quyền phải được đặt, ứng dụng phải biết thiết bị vừa xuất hiện.
 
-Nếu mỗi bus tự giải quyết ba việc này theo cách riêng thì kernel sẽ có hàng chục cơ chế trùng lặp và mỗi lần thêm một bus mới lại phải viết lại từ đầu. Vì vậy kernel có **Linux Device Model**: một cây đối tượng chung, vài struct chung và một filesystem (`sysfs`) để expose cây đó ra user space.
+Ngoài ra còn hai việc ít lộ ra hơn nhưng không kém quan trọng: biết lúc nào được phép giải phóng bộ nhớ của một thiết bị vừa bị rút ra và biết thứ tự suspend/resume các thiết bị.
+
+Nếu mỗi bus tự giải quyết những việc này theo cách riêng thì kernel sẽ có hàng chục cơ chế trùng lặp và mỗi lần thêm một bus mới lại phải viết lại từ đầu.
+
+### 1.2. Linux Device Model là gì
+
+**Linux Device Model (LDM) là cách kernel ghi nhớ toàn bộ phần cứng của hệ thống dưới dạng một cấu trúc dữ liệu chung, cộng với một bộ luật để thao tác trên cấu trúc đó.** Cụ thể nó gồm ba thứ:
+
+1. **Một bộ struct chung để mô tả mọi thứ.** Thiết bị là `struct device`, driver là `struct device_driver`, bus là `struct bus_type`, nhóm chức năng là `struct class`. Mọi driver và subsystem trong kernel, dù là I2C, USB, input hay network thì đều dùng đúng bốn struct này.
+2. **Một cây đối tượng nằm trong RAM của kernel.** Mỗi thiết bị khi được phát hiện sẽ được đăng ký thành một node trên cây, nối với thiết bị cha của nó, đồng thời được đưa vào danh sách của bus và class mà nó thuộc về.
+3. **Một bộ hàm lõi làm việc trên cây đó.** `device_register()`, `driver_register()`, cơ chế match/probe, uevent, đếm tham chiếu, power management. Các hàm này viết một lần, dùng chung cho mọi bus.
+
+Ví dụ một board AM335x có cảm biến nhiệt độ TMP102 nối vào I2C2. Bên trong kernel, LDM lưu nó như sau:
+
+```
+Cây device (quan hệ cha-con)          Bus i2c                    Class hwmon
+                                      +---------------------+    +-------------+
+platform                              | devices: 2-0048     |    | hwmon0      |
+ +-- 4819c000.i2c  (I2C controller)   | drivers: tmp102     |    +-------------+
+      +-- i2c-2    (I2C adapter)      +---------------------+
+           +-- 2-0048  (chip TMP102)  <-- thuộc bus i2c, driver = tmp102
+                +-- hwmon0            <-- thuộc class hwmon
+```
+
+Cùng một thiết bị được móc vào nhiều chỗ: nó có vị trí trên cây cha-con, có tên trong danh sách của bus, có thể có tên trong danh sách của class. Nhờ vậy kernel tra được thiết bị theo nhiều cách: theo vị trí phần cứng, theo đường kết nối, theo chức năng.
+
+Bản thân LDM không điều khiển phần cứng nào. Nó là cái khung nằm giữa driver và user space:
+
+```
++-----------------------------------------------------------+
+| User space:   /sys (sysfs)              /dev (udev)       |
++-----------------------------------------------------------+
+        ^ đọc/ghi file                        ^ uevent
+        |                                     |
++-----------------------------------------------------------+
+| Driver và subsystem: omap_i2c, tmp102, tty, input, net... |
++-----------------------------------------------------------+
+| Linux Device Model: device, device_driver, bus_type, class|
++-----------------------------------------------------------+
+| kobject, kset, kref (lib/kobject.c)                       |
++-----------------------------------------------------------+
+```
+
+Cây đối tượng trong RAM là thứ userspace không nhìn thấy được nên kernel in nó ra thành thư mục trong `/sys`. Có thể nói `/sys` chính là LDM nhìn từ userspace.
+
+### 1.3. LDM giải quyết vấn đề gì
+
+Mỗi vấn đề ở mục 1.1 được giải quyết bởi một phần của LDM:
+
+| Vấn đề | LDM giải quyết bằng |
+|---|---|
+| Hiện có những thiết bị nào? | Mỗi thiết bị là một `struct device` đăng ký vào cây chung, dù nó đến từ Device Tree, USB hay PCI |
+| Thiết bị này do driver nào điều khiển? | Bus giữ danh sách device và driver, tự ghép cặp bằng `match()` rồi gọi `probe()` |
+| Làm sao cho user space biết? | Cây đối tượng được expose qua sysfs, mỗi lần thêm/bớt device kernel phát uevent để udev tạo node trong `/dev` |
+| Khi nào được giải phóng bộ nhớ? | Mọi đối tượng có bộ đếm tham chiếu, chỉ giải phóng khi không còn ai dùng |
+| Suspend/resume theo thứ tự nào? | Cây cha-con cho sẵn thứ tự: suspend con trước cha, resume cha trước con |
+
+Cách dễ thấy nhất giá trị của LDM là nhìn xem người viết driver phải làm gì. Driver TMP102 chỉ cần khai báo nó điều khiển được thiết bị nào rồi đăng ký vào bus:
+
+```c
+static const struct of_device_id tmp102_of_match[] = {
+    { .compatible = "ti,tmp102" },   /* tôi điều khiển được chip này */
+    { }
+};
+
+static struct i2c_driver tmp102_driver = {
+    .driver = {
+        .name           = "tmp102",
+        .of_match_table = tmp102_of_match,
+    },
+    .probe  = tmp102_probe,
+    .remove = tmp102_remove,
+};
+
+module_i2c_driver(tmp102_driver);    /* đăng ký driver vào bus i2c */
+```
+
+Driver không tự đi tìm chip, không tự tạo thư mục trong `/sys`, không tự gọi `mknod`. Phần còn lại do LDM làm:
+
+- Tìm trên bus i2c device nào có `compatible = "ti,tmp102"` thấy `2-0048` thì gọi `tmp102_probe()`.
+- Tạo `/sys/bus/i2c/drivers/tmp102/` và symlink `driver` trong thư mục của `2-0048`.
+- Phát uevent để udev biết và load module nếu cần.
+- Gọi `tmp102_remove()` khi `rmmod` hoặc khi device biến mất và chỉ giải phóng `struct device` khi không còn ai dùng.
+- Suspend chip trước I2C controller khi hệ thống ngủ.
 
 ## 2. kobject, kref và kset
 
@@ -140,6 +225,8 @@ Khi đếm về 0, kernel gọi callback `release()` của device. Từ đó có
 
 ## 3. Bốn struct cốt lõi của device model
 
+LDM định nghĩa bốn struct mà mọi bus, driver và subsystem đều dùng:
+
 | Loại đối tượng   | Cấu trúc đại diện trong kernel  | Mô tả                                             |
 | ---------------- | ------------------------------- | ------------------------------------------------- |
 | **Device**       | `struct device`                 | Thiết bị vật lý hoặc logic                        |
@@ -147,9 +234,61 @@ Khi đếm về 0, kernel gọi callback `release()` của device. Từ đó có
 | **Bus**          | `struct bus_type`               | Kiểu bus kết nối (I2C, SPI, platform, PCI,...)    |
 | **Class**        | `struct class`                  | Nhóm logic của các thiết bị (net, leds, input,...)|
 
-**`struct bus_type` - nơi device và driver gặp nhau**
+### 3.1. struct device
 
-Bus là trung tâm của device model. Mỗi bus giữ hai danh sách là device đang có và driver đã đăng ký và cung cấp hàm để ghép chúng:
+Controller I2C trong SoC, chip cảm biến trên bus I2C, cổng `ttyS0`, card mạng `eth0` hay thẻ nhớ `mmcblk0` đều là `struct device`. Kernel không có cơ chế quản lý riêng cho từng loại thiết bị. Các struct chuyên biệt chỉ là lớp vỏ nhúng `struct device` bên trong và thêm thông tin riêng của bus hoặc subsystem:
+
+```c
+struct platform_device {
+    const char      *name;
+    int              id;
+    struct device    dev;            /* phần LDM */
+    u32              num_resources;
+    struct resource *resource;       /* vùng thanh ghi, IRQ lấy từ DT */
+    ...
+};
+
+struct i2c_client {
+    unsigned short      addr;        /* địa chỉ slave */
+    struct i2c_adapter *adapter;     /* nằm trên controller nào */
+    struct device       dev;         /* phần LDM */
+    ...
+};
+```
+
+Tương tự với `spi_device`, `usb_device`, `pci_dev`, `input_dev`, `net_device`, `gendisk`... LDM chỉ làm việc với phần `struct device` bên trong. Khi cần thông tin riêng, kernel đi ngược ra struct bọc ngoài bằng `container_of`, ví dụ `to_platform_device(dev)` hay `to_i2c_client(dev)`.
+
+Vậy các device khác nhau ở đâu? Ở giá trị của vài trường trong `struct device`:
+
+```c
+struct device {
+    struct kobject             kobj;     /* thư mục trong /sys */
+    struct device             *parent;   /* thiết bị cha */
+    const struct bus_type     *bus;      /* thuộc bus nào -> tham gia match/probe */
+    struct device_driver      *driver;   /* driver đang bind, NULL nếu chưa có */
+    const struct class        *class;    /* thuộc nhóm chức năng nào */
+    const struct device_type  *type;     /* phân loại nhỏ trong cùng bus/class */
+    dev_t                      devt;     /* major:minor, khác 0 thì có node /dev */
+    struct device_node        *of_node;  /* node Device Tree sinh ra device này */
+    ...
+};
+```
+
+| Trường | Ý nghĩa |
+|---|---|
+| `parent` | Thiết bị cha, quyết định vị trí trong cây `/sys/devices`. Chip nhiệt độ trên bus I2C có parent là I2C controller, controller lại có parent là bus nội của SoC. Không có parent thì device nằm ở `/sys/devices/virtual/` |
+| `bus` | Device nằm trên bus nào. Có giá trị thì device xuất hiện trong `/sys/bus/<bus>/devices` và được bus mang đi match với driver |
+| `driver` | Driver đang điều khiển device. Có giá trị nghĩa là đã probe thành công |
+| `class` | Nhóm chức năng. Có giá trị thì device xuất hiện trong `/sys/class/<class>` |
+| `devt` | Số `major:minor`. Khác 0 thì uevent mang `MAJOR`/`MINOR` và udev tạo node trong `/dev` |
+| `type` | Phân biệt các device cùng bus hoặc cùng class. Trên bus i2c, `i2c-2` có type adapter còn `2-0048` có type client. Trong class block, `mmcblk0` có type disk còn `mmcblk0p1` có type partition |
+| `of_node` | Node Device Tree mô tả device này |
+
+Nói cách khác, loại thiết bị trong Linux không phải là một struct khác mà là cùng một `struct device` được đặt các trường khác nhau.
+
+### 3.2. struct bus_type
+
+Bus là trung tâm của device model. Mỗi bus giữ hai danh sách là device đang có và driver đã đăng ký, đồng thời cung cấp hàm để ghép chúng:
 
 ```c
 struct bus_type {
@@ -164,14 +303,7 @@ struct bus_type {
 
 `match()` là thứ quyết định device này có phải của driver kia không và mỗi bus trả lời theo cách riêng: i2c so theo `compatible`/địa chỉ, usb so theo vendor/product ID, platform so theo `compatible` trong Device Tree. Cơ chế chung ở mục 6.
 
-**`struct device` - một thiết bị**
-
-Mỗi `struct device` là một node trong cây `/sys/devices`. Hai trường quan trọng nhất:
-
-- `parent`: thiết bị cha. Chip nhiệt độ trên bus I2C có parent là I2C controller, controller lại có parent là bus nội của SoC.
-- `bus` và `driver`: device này nằm trên bus nào và hiện đang được driver nào bind.
-
-**`struct device_driver` - driver đăng ký vào một bus**
+### 3.3. struct device_driver
 
 ```c
 struct device_driver {
@@ -184,63 +316,85 @@ struct device_driver {
 };
 ```
 
-Driver không tự tìm thiết bị. Nó khai báo "tôi lái được những thứ khớp bảng này" rồi đăng ký vào bus còn việc ghép là của bus.
+Driver không tự tìm thiết bị. Nó khai báo "tôi lái được những thứ khớp bảng này" rồi đăng ký vào bus, còn việc ghép là của bus.
 
-**`struct class` - nhóm theo chức năng**
+### 3.4. struct class
 
-Ở phần trước, bus trả lời câu hỏi: phần cứng này được kết nối thế nào và driver nào điều khiển nó? Nhưng user space thường không quan tâm điều đó. Một ứng dụng muốn bật đèn chỉ cần biết đây là một cái đèn, không quan tâm đèn đó nối vào GPIO của SoC, nằm trên chip mở rộng I2C hay được điều khiển bằng PWM.
+Bus trả lời câu hỏi: phần cứng này được kết nối thế nào và driver nào điều khiển nó? Nhưng user space thường không quan tâm điều đó. Một ứng dụng muốn bật đèn chỉ cần biết đây là một cái đèn, không quan tâm đèn đó nối vào GPIO của SoC, nằm trên chip mở rộng I2C hay được điều khiển bằng PWM.
 
 Class là góc nhìn theo chức năng: gom tất cả thiết bị cùng chức năng vào một chỗ và cho chúng cùng một giao diện, bất kể phần cứng bên dưới.
 
 Đây chính là lý do `class_create()` xuất hiện trong bài [Character Driver](../4.%20char_driver/README.md): nó đăng ký thiết bị vào một nhóm chức năng để udev biết cần tạo node nào trong `/dev`.
 
-**Bus device và class device**
+### 3.5. Hai loại device: bus device và class device
 
-Cách hiểu thường gặp là driver tạo ra device rồi quản lý device đó. Trên Linux câu này chỉ đúng một nửa vì có hai loại device khác nhau:
+Vì `bus` và `class` là hai trường quyết định, dựa vào việc device sinh ra từ đâu và có cần driver hay không, có thể chia device thành hai loại.
 
-- Bus device là phần cứng thật: một con chip trên bus I2C, một khối IP trong SoC. Nó do bus hoặc Device Tree tạo ra, có trước driver và kernel bind driver vào nó. Đây là device tham gia matching.
-- Class device là giao diện để user space dùng chức năng, ví dụ `/dev/rtc0` hay `/sys/class/leds/`. Nó do driver tạo ra trong `probe()`, không tham gia matching, và không có driver nào bind vào nó.
+**Loại 1: bus device, được tạo từ mô tả phần cứng và chờ driver probe**
 
-Ví dụ với một cảm biến nhiệt độ TMP102 ở địa chỉ `0x48` trên bus I2C 1:
+Kernel biết có thiết bị này nhờ mô tả phần cứng (Device Tree, ACPI) hoặc nhờ bus tự dò ra (USB, PCI). Device được tạo trước, gắn vào một bus và lúc đầu chưa có ai điều khiển. Nó nằm chờ bus tìm được driver phù hợp để gọi `probe()`.
 
-```bash
-# Bus device
-ls -l /sys/bus/i2c/devices/1-0048/driver
-# -> ../../../../bus/i2c/drivers/tmp102
-
-# Class device
-ls /sys/class/hwmon/hwmon0/
-# device  name  power  subsystem  temp1_input  temp1_max  uevent
-```
+Với Device Tree, quá trình diễn ra theo từng tầng. Ví dụ cảm biến nhiệt độ TMP102 nối vào I2C2 của AM335x:
 
 ```
-Device Tree  --tạo-->  BUS DEVICE  --match-->  DRIVER
-                                                  |
-                                               probe()
-                                                  |
-                                                  v
-                                            CLASS DEVICE  -->  user space
+Boot: kernel đọc DTB
+  |
+  v
+of_platform_populate()
+  |   tạo platform_device cho node con của / và của simple-bus
+  v
+platform_device "4819c000.i2c"
+  |   platform bus match compatible -> omap_i2c probe()
+  v
+omap_i2c đăng ký adapter i2c-2
+  |   i2c core duyệt node con của controller trong DT
+  v
+i2c_client "2-0048"
+  |   i2c bus match compatible -> tmp102 probe()
+  v
+tmp102 đã điều khiển chip
 ```
 
-Một câu để nhớ: bus device là thứ driver được bind vào, class device là thứ driver tạo ra. Cách hiểu ban đầu đúng với class device, còn với bus device thì ngược lại, và đó là nửa quyết định driver có chạy hay không.
+Không phải node DT nào cũng thành platform device. Node nằm dưới một I2C hay SPI controller sẽ thành `i2c_client` hay `spi_device` và chỉ được tạo sau khi chính controller đó probe xong.
 
-**Quan hệ giữa chúng**
+**Loại 2: class device, do driver hoặc subsystem tạo ra**
+
+Device loại này không có trong Device Tree và cũng không do bus dò ra. Nó được tạo bên trong code của driver, thường là trong `probe()` của một bus device để đưa chức năng của phần cứng ra cho user space. Trong ví dụ trên, driver `tmp102` tạo ra `hwmon0` để user space đọc nhiệt độ. Đặc điểm:
+
+- `dev->class` có giá trị, còn `dev->bus` là NULL nên không đi qua match/probe và không có driver nào bind.
+- Thường có `devt` nên udev tạo được node trong `/dev`.
+- Thường lấy bus device làm parent nên nằm ngay dưới nó trong `/sys/devices`.
+
+| Loại | Driver tạo bằng | Trong `/sys/class` | Node `/dev` |
+|---|---|---|---|
+| Character device | `device_create()` | `/sys/class/<class>/mydev` | `/dev/mydev` |
+| misc | `misc_register()` | `/sys/class/misc/watchdog` | `/dev/watchdog` |
+| tty | `uart_add_one_port()` | `/sys/class/tty/ttyS0` | `/dev/ttyS0` |
+| input | `input_register_device()` | `/sys/class/input/event0` | `/dev/input/event0` |
+| block | `add_disk()` | `/sys/class/block/mmcblk0` | `/dev/mmcblk0` |
+| net | `register_netdev()` | `/sys/class/net/eth0` | không có |
+| led | `led_classdev_register()` | `/sys/class/leds/<tên>` | không có |
+| hwmon | `hwmon_device_register_with_info()` | `/sys/class/hwmon/hwmon0` | không có |
+
+### 3.6. Quan hệ giữa chúng
 
 ```
           bus_type "i2c"                      class "hwmon"
                 |                                   |
         +-------+--------+                          |
    device_driver     bus device               class device
-    "tmp102"          "1-0048"  <--- parent ---  "hwmon0"
+    "tmp102"          "2-0048"  <--- parent ---  "hwmon0"
         |                |                          ^
-   of_match_table    parent = i2c controller        |
+   of_match_table    parent = i2c adapter           |
         +---- match -----+                          |
               probe()  ------------ tạo ------------+
 ```
 
-- Một bus device thuộc đúng một bus, còn giao diện cho user space là một device khác thuộc một class.
+- Một bus device thuộc đúng một bus, còn giao diện cho user space là một class device khác thuộc một class.
 - Một driver thuộc đúng một bus và điều khiển được nhiều device cùng lúc.
 - Một device tại một thời điểm được bind bởi nhiều nhất một driver.
+
+Chuỗi sự kiện điển hình nối tất cả lại với nhau: bus device xuất hiện, bus match và gọi `probe()` của driver, trong `probe()` driver tạo class device, kernel phát uevent và udev tạo node trong `/dev` cho ứng dụng dùng.
 
 ## 4. Cây /sys
 
@@ -251,30 +405,63 @@ Sysfs giúp user:
 - Điều khiển cấu hình phần cứng khi runtime
 - Debug
 
-**Các thư mục gốc cần biết**
+### 4.1. Nhìn tổng quan LDM từ /sys
+
+Cách nhanh nhất để thấy LDM là nhìn vào `/sys` vì sysfs chính là cây đối tượng của LDM được in ra thành thư mục:
+
+```bash
+ls /sys
+# block  bus  class  dev  devices  firmware  fs  kernel  module  power
+```
+
+Các thư mục cần biết:
 
 | Thư mục | Nội dung |
 |---|---|
-| `/sys/devices` | Cây thật của mọi device, theo đúng quan hệ parent/child |
-| `/sys/bus/<bus>/devices` | Symlink tới các device nằm trên bus đó |
+| `/sys/devices` | Mọi device, theo đúng quan hệ parent/child |
+| `/sys/bus/<bus>/devices` | Symlink tới các bus device nằm trên bus đó |
 | `/sys/bus/<bus>/drivers` | Driver đã đăng ký vào bus, kèm symlink tới device đã bind |
-| `/sys/class/<class>` | Symlink tới các device cùng chức năng |
+| `/sys/class/<class>` | Symlink tới các class device cùng chức năng |
+| `/sys/dev/char`, `/sys/dev/block` |  Symlink tới device có node trong `/dev` |
 | `/sys/module` | Module đang load, và tham số của chúng |
-| `/sys/firmware/devicetree` | Device Tree đang chạy, dạng cây thư mục (bài 6) |
+| `/sys/firmware/devicetree` | Device Tree đang chạy, dạng cây thư mục |
 
-Điểm dễ nhầm nhất: chỉ `/sys/devices` là cây thật, tất cả chỗ khác chỉ là symlink trỏ về đó. Cùng một thiết bị xuất hiện ở nhiều nơi không phải vì có nhiều bản sao mà vì có nhiều cách tra cứu.
+Bốn thư mục đầu là bốn góc nhìn vào cùng một tập device và điểm dễ nhầm nhất là: chỉ `/sys/devices` là cây thật, tất cả chỗ khác chỉ là symlink trỏ về đó. Cùng một thiết bị xuất hiện ở nhiều nơi không phải vì có nhiều bản sao mà vì có nhiều cách tra cứu.
 
-```bash
-ls -l /sys/class/tty/ttyS0
-# lrwxrwxrwx ... /sys/class/tty/ttyS0 -> ../../devices/platform/ocp/44e09000.serial/tty/ttyS0
+Lấy lại ví dụ TMP102 ở mục 3.5. Trong `/sys/devices` chỉ có một bản thật:
 
-ls /sys/devices/platform/ocp/44e09000.serial/
-# driver  driver_override  modalias  of_node  power  subsystem  tty  uevent
+```
+/sys/devices/platform/ocp/
++-- 4819c000.i2c/                  <- I2C controller (bus device, bus platform)
+    +-- driver -> omap_i2c
+    +-- i2c-2/                     <- I2C adapter
+        +-- 2-0048/                <- chip TMP102 (bus device, bus i2c)
+            +-- driver -> tmp102
+            +-- hwmon/
+                +-- hwmon0/        <- class device, do tmp102 tạo
+                    +-- temp1_input
 ```
 
-Đọc đường dẫn là có thể đọc được mối quan hệ phần cứng: `ttyS0` là một tty, thuộc device `44e09000.serial`, nằm trên `ocp` (bus nội của AM335x), nằm trên `platform`.
+Các góc nhìn còn lại chỉ là symlink trỏ về cây trên:
 
-**Đi từ device sang driver và ngược lại**
+```bash
+ls -l /sys/bus/platform/devices/4819c000.i2c
+# -> ../../../devices/platform/ocp/4819c000.i2c
+
+ls -l /sys/bus/i2c/devices/2-0048
+# -> ../../../devices/platform/ocp/4819c000.i2c/i2c-2/2-0048
+
+ls -l /sys/class/hwmon/hwmon0
+# -> ../../devices/platform/ocp/4819c000.i2c/i2c-2/2-0048/hwmon/hwmon0
+
+# /dev/ttyS0 có major:minor là 4:64
+ls -l /sys/dev/char/4:64
+# -> ../../devices/platform/ocp/44e09000.serial/tty/ttyS0
+```
+
+Đọc đường dẫn là đọc được quan hệ phần cứng: `hwmon0` là giao diện hwmon của chip `2-0048`, chip này nằm trên adapter `i2c-2` của controller `4819c000.i2c`, controller nằm trên `ocp`, `ocp` nằm trên `platform`. Bus device có symlink `driver` và xuất hiện trong `/sys/bus`, còn class device thì không có `driver` và được tra cứu qua `/sys/class`.
+
+### 4.2. Đi từ device sang driver và ngược lại
 
 ```bash
 # Device này đang được driver nào điều khiển?
@@ -295,7 +482,12 @@ ls /sys/bus/platform/drivers/omap_serial/
 
 Các entry dạng `44e09000.serial` là device đã match thành công. Nếu một device có mặt trong `/sys/devices` nhưng không có symlink `driver` nghĩa là chưa driver nào nhận nó. Đây là triệu chứng số một khi driver không chạy.
 
-**Một vài file luôn có trong mỗi thư mục device**
+### 4.3. Một vài file luôn có trong mỗi thư mục device
+
+```bash
+ls /sys/devices/platform/ocp/44e09000.serial/
+# driver  driver_override  modalias  of_node  power  subsystem  tty  uevent
+```
 
 | File | Ý nghĩa |
 |---|---|

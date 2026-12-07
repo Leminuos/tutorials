@@ -96,5 +96,14 @@
     "description": "Tìm dòng code và nguyên nhân gây HardFault từ stack frame và các thanh ghi lỗi của Cortex-M.",
     "image": "img/c.png",
     "tags": ["c", "stm32", "debug"]
+  },
+
+  "12-embedded-memory-allocation": {
+    "title": "Cấp phát động trong hệ thống nhúng",
+    "date": "06-12-2026",
+    "author": "Peizzon",
+    "description": "Custom allocator trong hệ thống nhúng.",
+    "image": "img/c.png",
+    "tags": ["c", "stm32", "memory"]
   }
 }

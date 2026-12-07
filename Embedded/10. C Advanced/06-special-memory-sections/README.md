@@ -4,7 +4,7 @@ Mặc định compiler và linker tự quyết định mọi thứ nằm ở đ�
 - Một hàm phải chạy từ RAM vì trong lúc nó chạy, Flash đang bận xóa.
 - Một mảng lớn nên nằm trong vùng RAM riêng để giải phóng RAM chính hoặc để truy cập nhanh hơn.
 
-Cả ba đều làm bằng cùng một công cụ đã dùng ở bài trước: `__attribute__((section(...)))` kết hợp với linker script.
+Cả ba đều làm bằng cùng một công cụ đã dùng ở bài tự đăng ký handler bằng section: `__attribute__((section(...)))` kết hợp với linker script.
 
 ## 1. Startup làm gì với RAM
 
