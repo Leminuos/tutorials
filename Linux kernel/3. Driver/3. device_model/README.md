@@ -16,7 +16,7 @@ Nếu mỗi bus tự giải quyết những việc này theo cách riêng thì k
 
 ### 1.2. Linux Device Model là gì
 
-**Linux Device Model (LDM) là cách kernel ghi nhớ toàn bộ phần cứng của hệ thống dưới dạng một cấu trúc dữ liệu chung, cộng với một bộ luật để thao tác trên cấu trúc đó.** Cụ thể nó gồm ba thứ:
+Linux Device Model (LDM) là cách kernel ghi nhớ toàn bộ phần cứng của hệ thống dưới dạng một cấu trúc dữ liệu chung, cộng với một bộ luật để thao tác trên cấu trúc đó. Cụ thể nó gồm ba thứ:
 
 1. **Một bộ struct chung để mô tả mọi thứ.** Thiết bị là `struct device`, driver là `struct device_driver`, bus là `struct bus_type`, nhóm chức năng là `struct class`. Mọi driver và subsystem trong kernel, dù là I2C, USB, input hay network thì đều dùng đúng bốn struct này.
 2. **Một cây đối tượng nằm trong RAM của kernel.** Mỗi thiết bị khi được phát hiện sẽ được đăng ký thành một node trên cây, nối với thiết bị cha của nó, đồng thời được đưa vào danh sách của bus và class mà nó thuộc về.
@@ -142,9 +142,37 @@ struct device {
 };
 ```
 
-Dùng `struct device` thì được: thư mục trong sysfs, cơ chế match với driver, uevent, power management, devres. Tự tạo `kobject` trần thì chỉ được một thư mục rỗng và phải tự làm mọi thứ còn lại.
+Dùng `struct device` thì được: thư mục trong sysfs, cơ chế match với driver, uevent, power management, devres. Tự tạo `kobject` trần thì chỉ được một thư mục rỗng và phải tự làm mọi thứ còn lại. Thử trực tiếp ta sẽ thấy rõ:
 
-Lưu ý `container_of` ở bài [Lập trình trong Kernel Space](../1.%20kernel_programming/README.md) mục 5 chính là cách kernel đi từ `kobject` nhúng bên trong ra `struct device` chứa nó.
+```c
+static struct kobject *my_kobj;
+
+static int __init my_init(void)
+{
+    /* kernel_kobj là kobject của /sys/kernel */
+    my_kobj = kobject_create_and_add("my_kobj", kernel_kobj);
+    if (!my_kobj) return -ENOMEM;
+
+    return 0;
+}
+
+static void __exit my_exit(void)
+{
+    kobject_put(my_kobj);
+}
+```
+
+```bash
+ls -a /sys/kernel/my_kobj/
+# .  ..                       <- thư mục có thật nhưng không có file nào
+
+# Không xuất hiện ở bất kỳ góc nhìn nào khác
+ls /sys/devices/ | grep my_kobj    # không có
+ls /sys/class/   | grep my_kobj    # không có
+ls /dev/         | grep my_kobj    # không có
+```
+
+Vị trí thư mục do `parent` quyết định: truyền `kernel_kobj` thì ra `/sys/kernel/my_kobj`, truyền `NULL` thì nằm thẳng ở `/sys/my_kobj`. Không có `uevent`, không có `power/`, không có `subsystem` vì ba thứ đó là file do `device_add()` tạo chứ không phải của kobject.
 
 **Mối liên hệ với sysfs**
 
@@ -286,6 +314,39 @@ struct device {
 
 Nói cách khác, loại thiết bị trong Linux không phải là một struct khác mà là cùng một `struct device` được đặt các trường khác nhau.
 
+Để thấy từng trường đóng góp gì, hãy đăng ký một device không đặt trường nào cả:
+
+```c
+static void my_dev_release(struct device *dev) { }
+
+static struct device my_dev = {
+    .init_name = "my_dev",
+    .release   = my_dev_release,
+};
+
+device_register(&my_dev);
+device_unregister(&my_dev);
+```
+
+Device này không có `parent`, `bus`, `class` lẫn `devt`:
+
+```bash
+# Bản thật nằm ngay dưới /sys/devices vì parent == NULL
+ls /sys/devices/my_dev/
+# power  uevent
+
+# File uevent có mặt nhưng rỗng
+cat /sys/devices/my_dev/uevent
+#                           <- không in gì
+
+# Không xuất hiện ở ba góc nhìn còn lại
+ls /sys/bus/*/devices/ | grep my_dev   # không có  (dev->bus   == NULL)
+ls /sys/class/         | grep my_dev   # không có  (dev->class == NULL)
+ls /dev/my_dev                         # không có  (dev->devt  == 0)
+```
+
+So với kobject trần ở mục 2.1 ta được thêm thư mục `power/` cho runtime PM và file `uevent`. Nhưng `uevent` rỗng là có lý do: kernel chỉ phát uevent cho device thuộc một bus hoặc một class, device này không thuộc cái nào nên udev hoàn toàn không biết nó tồn tại. Một `struct device` không `bus` và không `class` vì vậy gần như vô dụng, nó chỉ là chỗ để treo attribute. Đặt `bus` hay `class` vào chính là nội dung hai mục tiếp theo.
+
 ### 3.2. struct bus_type
 
 Bus là trung tâm của device model. Mỗi bus giữ hai danh sách là device đang có và driver đã đăng ký, đồng thời cung cấp hàm để ghép chúng:
@@ -326,7 +387,64 @@ Class là góc nhìn theo chức năng: gom tất cả thiết bị cùng chức
 
 Đây chính là lý do `class_create()` xuất hiện trong bài [Character Driver](../4.%20char_driver/README.md): nó đăng ký thiết bị vào một nhóm chức năng để udev biết cần tạo node nào trong `/dev`.
 
-### 3.5. Hai loại device: bus device và class device
+Lấy lại device ở mục 3.1 nhưng lần này gắn `class` và `devt` vào:
+
+```c
+static dev_t devno;
+static struct class  *my_class;
+static struct device *my_dev;
+
+alloc_chrdev_region(&devno, 0, 1, "mydev");
+my_class = class_create("myclass");
+my_dev   = device_create(my_class, NULL, devno, NULL, "mydev0");
+```
+
+`class_create()` tạo ra thư mục nhóm, lúc này còn rỗng:
+
+```bash
+ls /sys/class/myclass/
+# (trống, chưa có thành viên)
+```
+
+`device_create()` tạo thành viên đầu tiên. Vì `parent` là `NULL` nhưng `class` khác `NULL`, kernel đặt bản thật vào nhánh `virtual`:
+
+```bash
+# Bản thật
+ls /sys/devices/virtual/myclass/mydev0/
+# dev  power  subsystem  uevent
+
+# Các góc nhìn khác đều là symlink trỏ về bản thật
+ls -l /sys/class/myclass/mydev0
+# -> ../../devices/virtual/myclass/mydev0
+ls -l /sys/dev/char/240:0
+# -> ../../devices/virtual/myclass/mydev0
+ls -l /sys/devices/virtual/myclass/mydev0/subsystem
+# -> ../../../../class/myclass
+```
+
+`devt` khác 0 nên device có thêm file `dev`, có entry trong `/sys/dev/char` và uevent mang đủ thông tin để udev `mknod`:
+
+```bash
+cat /sys/devices/virtual/myclass/mydev0/dev
+# 240:0
+
+cat /sys/devices/virtual/myclass/mydev0/uevent
+# MAJOR=240
+# MINOR=0
+# DEVNAME=mydev0
+
+ls -l /dev/mydev0
+# crw------- 1 root root 240, 0 Jan  1 00:00 /dev/mydev0
+```
+
+Đổi lại so với mục 3.1: cùng một `struct device`, chỉ thêm hai trường mà userspace đã mở được thiết bị. Nhưng vẫn không có driver nào bind, vì `dev->bus` là `NULL` nên device không đi qua match/probe:
+
+```bash
+ls /sys/devices/virtual/myclass/mydev0/driver
+# ls: cannot access ...: No such file or directory
+```
+
+### 3.5.Phân biệt bus device và class device
 
 Vì `bus` và `class` là hai trường quyết định, dựa vào việc device sinh ra từ đâu và có cần driver hay không, có thể chia device thành hai loại.
 
@@ -357,6 +475,67 @@ tmp102 đã điều khiển chip
 
 Không phải node DT nào cũng thành platform device. Node nằm dưới một I2C hay SPI controller sẽ thành `i2c_client` hay `spi_device` và chỉ được tạo sau khi chính controller đó probe xong.
 
+Để quan sát loại này mà không cần sửa Device Tree, có thể tự đăng ký một platform device bằng code:
+
+```c
+static struct platform_device my_pdev = {
+    .name = "my-led",
+    .id   = 0,                 /* -> tên device là "my-led.0" */
+};
+
+platform_device_register(&my_pdev);
+```
+
+```bash
+ls /sys/devices/platform/my-led.0/
+# driver_override  modalias  power  subsystem  uevent
+
+# Có bus -> xuất hiện trong /sys/bus, subsystem trỏ về bus chứ không phải class
+ls -l /sys/bus/platform/devices/my-led.0
+# -> ../../../devices/platform/my-led.0
+ls -l /sys/devices/platform/my-led.0/subsystem
+# -> ../../../bus/platform
+
+cat /sys/devices/platform/my-led.0/modalias
+# platform:my-led
+
+# Chưa driver nào đăng ký -> nằm chờ, chưa bind
+ls /sys/devices/platform/my-led.0/driver
+# ls: cannot access ...: No such file or directory
+```
+
+Đến đây device đã có mặt đầy đủ trong `/sys` nhưng chưa hoạt động. Load tiếp module driver:
+
+```c
+static struct platform_driver my_drv = {
+    .probe  = my_probe,
+    .driver = { .name = "my-led" },
+};
+
+platform_driver_register(&my_drv);
+```
+
+Bus match theo tên, `probe()` chạy và hai bên được nối bằng một cặp symlink đối xứng:
+
+```bash
+# Chiều device -> driver
+ls -l /sys/devices/platform/my-led.0/driver
+# -> ../../../bus/platform/drivers/my-led
+
+# Chiều driver -> device
+ls /sys/bus/platform/drivers/my-led/
+# bind  my-led.0  uevent  unbind
+ls -l /sys/bus/platform/drivers/my-led/my-led.0
+# -> ../../../../devices/platform/my-led.0
+
+# uevent giờ có thêm DRIVER
+cat /sys/devices/platform/my-led.0/uevent
+# DRIVER=my-led
+# MODALIAS=platform:my-led
+```
+
+Cặp symlink này là dấu hiệu duy nhất đáng tin để biết một bus device đã được driver nhận hay chưa.
+
 **Loại 2: class device, do driver hoặc subsystem tạo ra**
 
 Device loại này không có trong Device Tree và cũng không do bus dò ra. Nó được tạo bên trong code của driver, thường là trong `probe()` của một bus device để đưa chức năng của phần cứng ra cho user space. Trong ví dụ trên, driver `tmp102` tạo ra `hwmon0` để user space đọc nhiệt độ. Đặc điểm:
@@ -375,6 +554,27 @@ Device loại này không có trong Device Tree và cũng không do bus dò ra. 
 | net | `register_netdev()` | `/sys/class/net/eth0` | không có |
 | led | `led_classdev_register()` | `/sys/class/leds/<tên>` | không có |
 | hwmon | `hwmon_device_register_with_info()` | `/sys/class/hwmon/hwmon0` | không có |
+
+Ví dụ ở mục 3.4 là class device nhưng còn thiếu một thứ: nó truyền `parent` là `NULL` nên nằm trong `virtual`. Khi được tạo trong `probe()` của bus device vừa nói ở trên thì chỉ cần đổi đúng một tham số:
+
+```c
+/* trong probe() của platform driver my-led, pdev là bus device */
+my_dev = device_create(my_class, &pdev->dev, devno, NULL, "mydev0");
+```
+
+```bash
+ls -d /sys/devices/platform/my-led.0/mydev0
+# /sys/devices/platform/my-led.0/mydev0
+
+ls /sys/devices/virtual/ | grep myclass
+# không có
+
+ls -l /sys/class/myclass/mydev0
+# -> ../../devices/platform/my-led.0/mydev0
+
+ls /dev/mydev0
+# /dev/mydev0
+```
 
 ### 3.6. Quan hệ giữa chúng
 
@@ -532,12 +732,10 @@ Tên hàm phải đúng quy ước `<name>_show` / `<name>_store`, vì macro gh�
 
 ```c
 /* Tạo ra file "brightness" đọc/ghi được */
-static ssize_t brightness_show(struct device *dev,
-                               struct device_attribute *attr, char *buf)
+static ssize_t brightness_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
     struct led_dev *led = dev_get_drvdata(dev);
 
-    /* sysfs_emit biết giới hạn PAGE_SIZE của buf -> an toàn hơn sprintf */
     return sysfs_emit(buf, "%d\n", led->brightness);
 }
 
@@ -549,11 +747,9 @@ static ssize_t brightness_store(struct device *dev,
     int val, ret;
 
     ret = kstrtoint(buf, 0, &val);     /* parse chuỗi -> số */
-    if (ret)
-        return ret;                    /* chuỗi rác -> trả lỗi, không im lặng bỏ qua */
+    if (ret) return ret;               /* chuỗi rác -> trả lỗi */
 
-    if (val < 0 || val > 255)
-        return -EINVAL;
+    if (val < 0 || val > 255) return -EINVAL;
 
     led->brightness = val;
     return count;                      /* trả về số byte đã nhận */
@@ -564,7 +760,7 @@ static DEVICE_ATTR_RW(brightness);
 
 Hai điểm hay sai:
 
-- `store()` phải trả về **`count`** khi thành công, không phải 0. Trả 0 làm `echo` bị treo trong vòng lặp ghi lại.
+- `store()` phải trả về `count` khi thành công, không phải 0. Trả 0 làm `echo` bị treo trong vòng lặp ghi lại.
 - Dùng `sysfs_emit()` thay cho `sprintf()`. Nó nhận biết `buf` là trang 4KB của sysfs và tự chặn tràn.
 
 ### 5.2. Quản lý nhóm attribute
@@ -693,20 +889,18 @@ kernel: device xuất hiện/biến mất
    v
 udev (systemd-udevd)
    +- tạo/xoá node trong /dev, đặt owner và quyền
-   +- tạo symlink thân thiện, ví dụ /dev/serial/by-id/...
+   +- tạo symlink, ví dụ /dev/serial/by-id/...
    +- chạy rule trong /etc/udev/rules.d/
    +- load module theo MODALIAS nếu chưa có driver
 ```
 
-Một uevent là một tập biến `KEY=value`. Đọc file `uevent` của device là thấy đúng những gì kernel gửi đi:
+Một uevent là một tập biến `KEY=value`. Đọc file `uevent` của device là thấy phần thông tin do chính device cung cấp:
 
 ```bash
 cat /sys/class/tty/ttyS0/uevent
 # MAJOR=4
 # MINOR=64
 # DEVNAME=ttyS0
-# DEVTYPE=
-# SUBSYSTEM=tty
 ```
 
 Các biến quan trọng:
@@ -745,8 +939,6 @@ udevadm test /sys/class/tty/ttyS0
 # Phát lại uevent (ví dụ sau khi sửa rule)
 udevadm trigger --subsystem-match=tty
 ```
-
-Đây là hậu trường của `class_create()` và `device_create()` mà bài [Character Driver](../4.%20char_driver/README.md) sẽ dùng: driver chỉ đăng ký device vào một class, kernel phát uevent, và udev là bên thật sự tạo ra file trong `/dev`.
 
 ## 8. Debug device model
 
